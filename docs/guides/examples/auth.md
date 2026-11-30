@@ -144,7 +144,7 @@ It's common for FSD projects to have an entity for a user and/or an entity for t
 
 To store the token in the User entity, create a reactive store in the `model` segment. That store can contain both the token and the user object.
 
-Since the API client is usually defined in `shared/api` or spreaded across the entities, the main challenge to this approach is making the token available to other requests that need it without breaking [the import rule on layers][import-rule-on-layers]:
+Since the API client is usually defined in `shared/api` or spread across the entities, the main challenge to this approach is making the token available to other requests that need it without breaking [the import rule on layers][import-rule-on-layers]:
 
 > A module (file) in a slice can only import other slices when they are located on layers strictly below.
 

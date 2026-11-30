@@ -1,7 +1,7 @@
 # Branding Guidelines
 
 FSD's visual identity is based on its core-concepts: `Layered`, `Sliced self-contained parts`, `Parts & Compose`, `Segmented`.
-But also we tend to design simple, pretty identity, which should convey the FSD philisophy and be easy to recognize.
+But also we tend to design simple, pretty identity, which should convey the FSD philosophy and be easy to recognize.
 
 **Please, use FSD's identity "as-is", without changes but with our assets for your comfort.** This brand guide will help you to use FSD's identity correctly.
 
@@ -16,7 +16,7 @@ For a compatible and long-term use of the brand, we have been carefully rebrandi
 - ✅ **Correct:** `Feature-Sliced Design`, `FSD`
 - ❌ **Incorrect:** `Feature-Sliced`, `Feature Sliced`, `FeatureSliced`, `feature-sliced`, `feature sliced`, `FS`
 
-## Emojii
+## Emoji
 
 The cake 🍰 image represents FSD core concepts quite well, so it has been chosen as our signature emoji
 

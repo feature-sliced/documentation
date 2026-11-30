@@ -33,7 +33,7 @@ These top-level folders are called _layers_. Let's look deeper:
   - article-reader/
     - ui/
     - api/
-  - setings/
+  - settings/
 - shared/
   - ui/
   - api/
