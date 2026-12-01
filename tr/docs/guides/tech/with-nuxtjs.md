@@ -83,7 +83,7 @@ Böylece dosya yapınız şu şekilde görünmelidir:
 - src
   - app
     - routes
-  - pages FSD ile ilgili Pages klasörü
+  - pages/ FSD ile ilgili Pages klasörü
 NuxtJS'in dosya tabanlı yönlendirme için `app` katmanı içindeki `routes` klasörünü kullanabilmesi için `nuxt.config.ts` dosyasını aşağıdaki gibi değiştirmeniz gerekir:
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({

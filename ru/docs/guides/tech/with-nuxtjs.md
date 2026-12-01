@@ -83,7 +83,7 @@ export default <RouterConfig> {
 - src
   - app
     - routes
-  - pages
+  - pages/
 Для того чтобы NuxtJS использовал папку routes внутри слоя `app` для файлового роутинга, вам нужно изменить `nuxt.config.ts` следующим образом:
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({

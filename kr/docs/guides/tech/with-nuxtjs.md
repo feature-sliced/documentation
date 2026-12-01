@@ -89,7 +89,7 @@ export default <RouterConfig> {
 - src
   - app
     - routes
-  - pages FSD Pages layer
+  - pages/ FSD Pages layer
 #### nuxt.config.ts에서 라우트 폴더 변경
 
 `pages` 폴더 대신 `app/routes` 폴더를 라우트 폴더로 사용하도록 설정하려면, `nuxt.config.ts` 파일을 수정해야 합니다.
