@@ -38,8 +38,8 @@ Böylece dosya yapınız şu şekilde görünmelidir:
 - src
   - app
     - index.html
-    - routes
-  - pages FSD Pages klasörü
+    - routes/
+  - pages/ FSD Pages klasörü
 Artık `app` içinde sayfalar için rotalar oluşturabilir ve `pages` katmanındaki sayfaları bunlara bağlayabilirsiniz.
 
 Örneğin, projenize bir ana sayfa eklemek için aşağıdaki adımları izlemeniz gerekir:

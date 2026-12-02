@@ -17,8 +17,8 @@ Electron 애플리케이션은 역할이 다른 여러 **프로세스**(Main, Re
         - ipc
           - get-user.ts
           - send-user.ts
-    - entities
-    - shared
+    - entities/
+    - shared/
   - renderer
     - pages
       - settings
@@ -32,12 +32,12 @@ Electron 애플리케이션은 역할이 다른 여러 **프로세스**(Main, Re
         - ui
           - home.tsx
         - index.ts
-    - widgets
-    - features
-    - entities
-    - shared
+    - widgets/
+    - features/
+    - entities/
+    - shared/
   - shared Common code between main and renderer
-    - ipc IPC description (event names, contracts)
+    - ipc/ IPC description (event names, contracts)
 ## Public API 규칙
 
 - 각 프로세스는 자신만의 Public API를 가져야 합니다.

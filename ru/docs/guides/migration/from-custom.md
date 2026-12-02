@@ -98,7 +98,7 @@ export function ProductPage(props) {
       - ui
         - ProductPage.jsx
       - index.js
-    - catalog
+    - catalog/
   - shared
     - actions/
     - api/

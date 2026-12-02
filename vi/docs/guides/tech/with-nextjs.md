@@ -22,7 +22,7 @@ Bạn cũng cần thêm thư mục `pages` vào thư mục gốc của dự án,
   - README.md
 - src
   - app
-    - api-routes API routes
+    - api-routes/ API routes
   - pages
     - example
       - index.ts

@@ -38,8 +38,8 @@ Thus, your file structure should look like this:
 - src
   - app
     - index.html
-    - routes
-  - pages FSD Pages folder
+    - routes/
+  - pages/ FSD Pages folder
 Now, you can create routes for pages within `app` and connect pages from `pages` to them.
 
 For example, to add a home page to your project, you need to do the following steps:

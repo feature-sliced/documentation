@@ -79,14 +79,14 @@ Business context không cô lập (Nên tránh):
 
 - entities
   - order
-    - @x
-    - model
+    - @x/
+    - model/
   - order-item
-    - @x
-    - model
+    - @x/
+    - model/
   - order-customer-info
-    - @x
-    - model
+    - @x/
+    - model/
 Business context cô lập (Nên dùng):
 
 - entities

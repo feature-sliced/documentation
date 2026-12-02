@@ -22,7 +22,7 @@ Next.js 建议使用 `app` 文件夹来定义应用程序路由。它期望 `app
   - README.md
 - src
   - app
-    - api-routes API routes
+    - api-routes/ API routes
   - pages
     - example
       - index.ts

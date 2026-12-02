@@ -37,10 +37,10 @@ Desegmentation은 파일을 비즈니스 도메인이 아니라 기술적 역할
 - features
   - delivery
     - ui
-      - components ⚠️
+      - components/ ⚠️
 - entities
   - recommendations
-    - utils ⚠️
+    - utils/ ⚠️
 폴더 구조뿐 아니라 파일 단위에서도 Desegmentation이 발생할 수 있습니다.  
 `types.ts` 처럼 도메인 구분 없이 여러 비즈니스 로직을 한 파일에 담으면 코드 탐색이 어려워지고 이후 리팩터링 비용도 커집니다.  
 특히 `pages`나 `widgets` 같은 Layer에서 이런 문제가 자주 나타납니다.

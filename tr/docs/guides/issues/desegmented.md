@@ -35,10 +35,10 @@ Bu örüntü FSD kod tabanlarında da genel amaçlı klasörler şeklinde ortaya
 - features
   - delivery
     - ui
-      - components ⚠️
+      - components/ ⚠️
 - entities
   - recommendations
-    - utils ⚠️
+    - utils/ ⚠️
 Dosyalar da desegmentasyon kaynağı olabilir. `types.ts` gibi dosyalar birden fazla iş alanını bir arada toplayarak özellikle `pages` veya `widgets` gibi katmanlarda gezinmeyi ve gelecekteki yeniden düzenlemeleri (refactoring) zorlaştırabilir:
 
 - pages

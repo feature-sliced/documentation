@@ -81,7 +81,7 @@ Vậy, cấu trúc file của bạn nên trông như thế này:
 
 - src
   - app
-    - routes
+    - routes/
   - pages/ Pages folder, related to FSD
 Để NuxtJS sử dụng thư mục routes bên trong layer `app` cho file routing, bạn cần sửa đổi `nuxt.config.ts` như sau:
 ```ts title="nuxt.config.ts"

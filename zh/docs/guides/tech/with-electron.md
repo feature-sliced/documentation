@@ -16,8 +16,8 @@ Electron 应用程序具有特殊的架构，由具有不同职责的多个进�
         - ipc
           - get-user.ts
           - send-user.ts
-    - entities
-    - shared
+    - entities/
+    - shared/
   - renderer
     - pages
       - settings
@@ -31,12 +31,12 @@ Electron 应用程序具有特殊的架构，由具有不同职责的多个进�
         - ui
           - home.tsx
         - index.ts
-    - widgets
-    - features
-    - entities
-    - shared
+    - widgets/
+    - features/
+    - entities/
+    - shared/
   - shared Common code between main and renderer
-    - ipc IPC description (event names, contracts)
+    - ipc/ IPC description (event names, contracts)
 ## 公共 API 规则
 每个进程必须有自己的公共 API。例如，您不能将模块从 `main` 导入到 `renderer`。
 只有 `src/shared` 文件夹对两个进程都是公共的。

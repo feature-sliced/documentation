@@ -16,8 +16,8 @@ Các ứng dụng Electron có kiến trúc đặc biệt gồm nhiều process 
         - ipc
           - get-user.ts
           - send-user.ts
-    - entities
-    - shared
+    - entities/
+    - shared/
   - renderer
     - pages
       - settings
@@ -31,12 +31,12 @@ Các ứng dụng Electron có kiến trúc đặc biệt gồm nhiều process 
         - ui
           - home.tsx
         - index.ts
-    - widgets
-    - features
-    - entities
-    - shared
+    - widgets/
+    - features/
+    - entities/
+    - shared/
   - shared Common code between main and renderer
-    - ipc IPC description (event names, contracts)
+    - ipc/ IPC description (event names, contracts)
 ## Quy tắc Public API
 Mỗi process phải có public API riêng của nó. Ví dụ, bạn không thể import các module từ `main` vào `renderer`.
 Chỉ có thư mục `src/shared` là public cho cả hai process.

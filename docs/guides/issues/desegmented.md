@@ -35,10 +35,10 @@ This pattern also occurs in FSD codebases, in the form of generic folders:
 - features
   - delivery
     - ui
-      - components ⚠️
+      - components/ ⚠️
 - entities
   - recommendations
-    - utils ⚠️
+    - utils/ ⚠️
 Files can also be a source of desegmentation. Files like `types.ts` can aggregate multiple domains, complicating navigation and future refactoring, especially in layers like `pages` or `widgets`:
 
 - pages

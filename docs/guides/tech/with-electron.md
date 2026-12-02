@@ -16,8 +16,8 @@ Electron applications have a special architecture consisting of multiple process
         - ipc
           - get-user.ts
           - send-user.ts
-    - entities
-    - shared
+    - entities/
+    - shared/
   - renderer
     - pages
       - settings
@@ -31,12 +31,12 @@ Electron applications have a special architecture consisting of multiple process
         - ui
           - home.tsx
         - index.ts
-    - widgets
-    - features
-    - entities
-    - shared
+    - widgets/
+    - features/
+    - entities/
+    - shared/
   - shared Common code between main and renderer
-    - ipc IPC description (event names, contracts)
+    - ipc/ IPC description (event names, contracts)
 ## Public API rules
 Each process must have its own public API. For example, you can't import modules from `main` to `renderer`.
 Only the `src/shared` folder is public for both processes.

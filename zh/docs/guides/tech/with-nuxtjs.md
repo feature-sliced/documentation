@@ -81,7 +81,7 @@ export default <RouterConfig> {
 
 - src
   - app
-    - routes
+    - routes/
   - pages/ Pages folder, related to FSD
 为了让 NuxtJS 使用 `app` 层内的 routes 文件夹进行文件路由，您需要按如下方式修改 `nuxt.config.ts`：
 ```ts title="nuxt.config.ts"

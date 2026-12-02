@@ -79,14 +79,14 @@ Non-Isolated Business Context (Avoid):
 
 - entities
   - order
-    - @x
-    - model
+    - @x/
+    - model/
   - order-item
-    - @x
-    - model
+    - @x/
+    - model/
   - order-customer-info
-    - @x
-    - model
+    - @x/
+    - model/
 Isolated Business Context (Preferred):
 
 - entities

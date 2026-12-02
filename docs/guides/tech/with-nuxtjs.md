@@ -82,7 +82,7 @@ Thus, your file structure should look like this:
 
 - src
   - app
-    - routes
+    - routes/
   - pages/ Pages folder, related to FSD
 In order for NuxtJS to use the routes folder inside the `app` layer for file routing, you need to modify `nuxt.config.ts` as follows:
 ```ts title="nuxt.config.ts"

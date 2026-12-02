@@ -38,8 +38,8 @@ export default config;
 - src
   - app
     - index.html
-    - routes
-  - pages FSD Pages folder
+    - routes/
+  - pages/ FSD Pages folder
 现在，您可以在 `app` 内为页面创建路由，并将 `pages` 中的页面连接到它们。
 
 例如，要向项目添加主页，您需要执行以下步骤：

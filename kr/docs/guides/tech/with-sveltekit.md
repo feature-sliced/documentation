@@ -40,8 +40,8 @@ export default config;
 - src
   - app
     - index.html
-    - routes
-  - pages FSD Pages folder
+    - routes/
+  - pages/ FSD Pages folder
 이제 `app/routes` 폴더에 라우트 파일을 두고, `pages` layer의 컴포넌트를 연결할 수 있습니다.
 
 예시) Home 페이지 추가 예시

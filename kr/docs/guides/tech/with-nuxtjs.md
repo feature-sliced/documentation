@@ -88,7 +88,7 @@ export default <RouterConfig> {
 
 - src
   - app
-    - routes
+    - routes/
   - pages/ FSD Pages layer
 #### nuxt.config.ts에서 라우트 폴더 변경
 

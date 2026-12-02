@@ -38,8 +38,8 @@ Vậy, cấu trúc file của bạn nên trông như thế này:
 - src
   - app
     - index.html
-    - routes
-  - pages FSD Pages folder
+    - routes/
+  - pages/ FSD Pages folder
 Bây giờ, bạn có thể tạo các route cho pages trong `app` và kết nối các page từ `pages` với chúng.
 
 Ví dụ, để thêm một home page vào dự án của bạn, bạn cần thực hiện các bước sau:

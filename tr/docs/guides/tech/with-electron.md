@@ -16,8 +16,8 @@ Electron uygulamaları, farklı sorumluluklara sahip birden fazla süreçten (pr
         - ipc
           - get-user.ts
           - send-user.ts
-    - entities
-    - shared
+    - entities/
+    - shared/
   - renderer
     - pages
       - settings
@@ -31,12 +31,12 @@ Electron uygulamaları, farklı sorumluluklara sahip birden fazla süreçten (pr
         - ui
           - home.tsx
         - index.ts
-    - widgets
-    - features
-    - entities
-    - shared
+    - widgets/
+    - features/
+    - entities/
+    - shared/
   - shared Main ve renderer arasındaki ortak kod
-    - ipc IPC tanımı (olay adları, sözleşmeler)
+    - ipc/ IPC tanımı (olay adları, sözleşmeler)
 ## Public API kuralları \{#public-api-rules\}
 
 Her sürecin (process) kendi Public API'si olmalıdır. Örneğin, `main` sürecinden `renderer` sürecine doğrudan modül aktaramazsınız.
