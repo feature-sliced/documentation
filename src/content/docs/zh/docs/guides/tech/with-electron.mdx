@@ -23,8 +23,8 @@ Electron 应用程序具有特殊的架构，由具有不同职责的多个进�
         - ipc
           - get-user.ts
           - send-user.ts
-    - entities
-    - shared
+    - entities/
+    - shared/
   - renderer
     - pages
       - settings
@@ -38,12 +38,12 @@ Electron 应用程序具有特殊的架构，由具有不同职责的多个进�
         - ui
           - home.tsx
         - index.ts
-    - widgets
-    - features
-    - entities
-    - shared
+    - widgets/
+    - features/
+    - entities/
+    - shared/
   - shared Common code between main and renderer
-    - ipc IPC description (event names, contracts)
+    - ipc/ IPC description (event names, contracts)
 </FileTree>
 
 ## 公共 API 规则

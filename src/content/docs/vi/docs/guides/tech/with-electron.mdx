@@ -23,8 +23,8 @@ Các ứng dụng Electron có kiến trúc đặc biệt gồm nhiều process 
         - ipc
           - get-user.ts
           - send-user.ts
-    - entities
-    - shared
+    - entities/
+    - shared/
   - renderer
     - pages
       - settings
@@ -38,12 +38,12 @@ Các ứng dụng Electron có kiến trúc đặc biệt gồm nhiều process 
         - ui
           - home.tsx
         - index.ts
-    - widgets
-    - features
-    - entities
-    - shared
+    - widgets/
+    - features/
+    - entities/
+    - shared/
   - shared Common code between main and renderer
-    - ipc IPC description (event names, contracts)
+    - ipc/ IPC description (event names, contracts)
 </FileTree>
 
 ## Quy tắc Public API
