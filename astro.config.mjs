@@ -111,6 +111,7 @@ export default defineConfig({
                         ru: "Начало работы",
                         ja: "はじめに",
                         tr: "Başlangıç",
+                        ko: "시작하기",
                     },
                     items: [
                         { autogenerate: { directory: "docs/get-started" } },
@@ -122,6 +123,7 @@ export default defineConfig({
                         ru: "Гайды",
                         ja: "ガイド",
                         tr: "Rehberler",
+                        ko: "가이드",
                     },
                     items: [
                         {
@@ -130,6 +132,7 @@ export default defineConfig({
                                 ru: "Примеры",
                                 ja: "例",
                                 tr: "Örnekler",
+                                ko: "예제",
                             },
                             items: [
                                 {
@@ -146,6 +149,7 @@ export default defineConfig({
                                 ja: "移行",
                                 uz: "Migratsiya",
                                 tr: "Geçiş",
+                                ko: "마이그레이션",
                             },
                             items: [
                                 {
@@ -162,6 +166,7 @@ export default defineConfig({
                                 ja: "技術",
                                 uz: "Texnologiya",
                                 tr: "Teknolojiler",
+                                ko: "기술",
                             },
                             items: [
                                 {
@@ -178,6 +183,7 @@ export default defineConfig({
                                 ja: "コード臭いと問題",
                                 uz: "Muammolar",
                                 tr: "Bilinen Sorunlar",
+                                ko: "코드 스멜과 이슈",
                             },
                             items: [
                                 {
@@ -195,6 +201,7 @@ export default defineConfig({
                         ru: "Справочник",
                         ja: "参考書",
                         tr: "Referans",
+                        ko: "레퍼런스",
                     },
                     items: [{ autogenerate: { directory: "docs/reference" } }],
                 },
@@ -203,6 +210,7 @@ export default defineConfig({
                     translations: {
                         ru: "Ресурсы",
                         tr: "Kaynaklar",
+                        ko: "리소스",
                     },
                     items: [
                         {
@@ -213,6 +221,9 @@ export default defineConfig({
                         },
                         {
                             label: "Translation Status",
+                            translations: {
+                                ko: "번역 현황",
+                            },
                             link: "/translation-status/",
                         },
                     ],
@@ -223,6 +234,7 @@ export default defineConfig({
                         ru: "О нас",
                         ja: "メソッドについて",
                         tr: "Hakkında",
+                        ko: "소개",
                     },
                     items: [
                         {
@@ -240,6 +252,7 @@ export default defineConfig({
                                 ru: "Понимание",
                                 ja: "理解",
                                 tr: "Anlama",
+                                ko: "이해하기",
                             },
                             items: [
                                 {
@@ -256,6 +269,7 @@ export default defineConfig({
                                 ru: "Продвижение",
                                 ja: "プロモート",
                                 tr: "Tanıtım",
+                                ko: "도입하기",
                             },
                             items: [
                                 {
