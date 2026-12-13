@@ -166,7 +166,7 @@ export default defineConfig({
                                 ja: "技術",
                                 uz: "Texnologiya",
                                 tr: "Teknolojiler",
-                                ko: "기술",
+                                ko: "기술별 적용",
                             },
                             items: [
                                 {
