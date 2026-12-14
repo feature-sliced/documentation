@@ -67,7 +67,9 @@ FSD has few variations of logo for different context, but it recommended to pref
 
 ## Social Preview
 
-Work in progress...
+This image appears when you share a link to the FSD homepage. Each documentation page has its own preview image automatically generated from its title and section.
+
+<StaticImageDownload path="/img/preview.png" height="256" alt="social-preview" />
 
 ## Presentation template
 
