@@ -69,25 +69,20 @@ const glowBackground = Buffer.from(
     </svg>`,
 );
 
-async function logo(width) {
-    const image = await sharp(LOGO_PATH).resize({ width }).png().toBuffer();
-    const { height } = await sharp(image).metadata();
-
-    return { image, width, height };
-}
-
-/** The glow background with the logo placed on it, as a PNG buffer. */
-async function backgroundWithLogo({ width, left, top }) {
-    const { image, height } = await logo(width);
+/** Place the logo using its dimensions after resizing. */
+async function backgroundWithLogo(width, getPosition) {
+    const { data, info } = await sharp(LOGO_PATH)
+        .resize({ width })
+        .png()
+        .toBuffer({ resolveWithObject: true });
+    const { left, top } = getPosition(info);
 
     return sharp(glowBackground)
         .composite([
             {
-                input: image,
-                left: Math.round(
-                    typeof left === "function" ? left(width) : left,
-                ),
-                top: Math.round(typeof top === "function" ? top(height) : top),
+                input: data,
+                left: Math.round(left),
+                top: Math.round(top),
             },
         ])
         .png({ compressionLevel: 9 })
@@ -95,22 +90,26 @@ async function backgroundWithLogo({ width, left, top }) {
 }
 
 async function generateDocumentBackground() {
-    const background = await backgroundWithLogo({
-        width: DOCUMENT_LOGO.width,
-        left: (width) => WIDTH - width - DOCUMENT_LOGO.margin.right,
-        top: (height) => HEIGHT - height - DOCUMENT_LOGO.margin.bottom,
-    });
+    const background = await backgroundWithLogo(
+        DOCUMENT_LOGO.width,
+        ({ width, height }) => ({
+            left: WIDTH - width - DOCUMENT_LOGO.margin.right,
+            top: HEIGHT - height - DOCUMENT_LOGO.margin.bottom,
+        }),
+    );
 
     await writeFile(BACKGROUND_PATH, background);
     console.log(`Generated ${BACKGROUND_PATH}`);
 }
 
 async function generateLandingPreview() {
-    const background = await backgroundWithLogo({
-        width: LANDING_LOGO.width,
-        left: (width) => (WIDTH - width) / 2,
-        top: LANDING_LOGO.top,
-    });
+    const background = await backgroundWithLogo(
+        LANDING_LOGO.width,
+        ({ width }) => ({
+            left: (WIDTH - width) / 2,
+            top: LANDING_LOGO.top,
+        }),
+    );
 
     const CanvasKit = await CanvasKitInit({
         locateFile: (file) =>
