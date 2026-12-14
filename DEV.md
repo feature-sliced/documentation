@@ -48,7 +48,7 @@ Lunaria uses git history to detect outdated translations, so CI needs the full g
 
 ## Social preview images
 
-Every document gets an Open Graph image, rendered at build time by [`astro-og-canvas`](https://github.com/delucis/astro-og-canvas) in `src/pages/og/[...path].ts` and served from `/og/<document id>.png`. It shows the page title and the sections the page sits in (`Guides › Examples`), both derived from the document id in `src/shared/lib/`.
+Every document gets an Open Graph image, rendered at build time by [`astro-og-canvas`](https://github.com/delucis/astro-og-canvas) in `src/pages/og/[...path].ts` and served from `/og/<document id>.png`. The title comes from the document’s frontmatter. `getBreadcrumbs` derives the section labels (such as `Guides › Examples`) from the document id.
 
 Every translation gets its own image, so a Korean page carries its Korean title. An untranslated page shows the document of the default locale, and its preview comes from there too. Landing pages use `static/img/preview.png`, which shows the logo, the site title and the tagline instead.
 
@@ -68,7 +68,7 @@ The background of the document previews and the landing preview are committed. R
 pnpm og:assets
 ```
 
-Fonts live in `src/pages/og/_fonts/` and are committed because CanvasKit only draws with the font data it is handed, and CI runners carry no fonts of their own. Titles use Inter, breadcrumbs Roboto Mono. A locale in a script the current fonts do not cover needs one of its own, listed in `CJK_FONT_FAMILIES`.
+Fonts live in `src/pages/og/_fonts/` and are committed because CanvasKit only draws with the font data it is handed, and CI runners carry no fonts of their own. Document titles use Inter Bold and breadcrumbs use Roboto Mono Regular. The landing preview uses Inter Bold for the title and Inter Regular for the tagline. For a new script, add the font file to `FONTS` and include its family in the relevant font family lists in `src/pages/og/[...path].ts`.
 
 The Noto subsets come from Fontsource (`https://cdn.jsdelivr.net/fontsource/fonts/<family>@latest/<file>`), which packages them under a `… Thin` family name, so a replacement has to match the names the build logs on load.
 

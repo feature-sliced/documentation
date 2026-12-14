@@ -5,7 +5,7 @@ import { isLandingPage } from "@/shared/lib";
 /** Route that serves the generated preview images, see `src/pages/og/[...path].ts`. */
 const PREVIEW_ROUTE = "/og";
 
-/** Hand-made brand preview, used for landing pages and any route without a generated image. */
+/** Static brand preview, used for landing pages and any route without a generated image. */
 const FALLBACK_PREVIEW_IMAGE = "/img/preview.png";
 
 export const PREVIEW_IMAGE_SIZE = { width: 1200, height: 630 };
@@ -25,7 +25,7 @@ type PreviewImage = {
  * Documents with a generated preview, one per translation, so a Korean page
  * carries its Korean title rather than the English one.
  *
- * Landing pages keep the hand-made {@link FALLBACK_PREVIEW_IMAGE}, which
+ * Landing pages use the static {@link FALLBACK_PREVIEW_IMAGE}, which
  * already includes the logo and the tagline. Drafts are left out to match
  * Starlight, which drops them from production builds.
  */
