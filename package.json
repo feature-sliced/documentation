@@ -10,7 +10,7 @@
         "check": "astro check --tsconfig tsconfig.astro.json",
         "preview": "astro preview",
         "format": "prettier --cache --experimental-cli --write .",
-        "og:background": "node scripts/generate-og-background.mjs",
+        "og:assets": "node scripts/generate-og-assets.mjs",
         "test": "pnpm run check && pnpm run test:lint && pnpm run build",
         "test:lint": "eslint --cache \"./**/*.{ts,tsx,js,jsx,astro}\" && prettier --check --experimental-cli --cache .",
         "test:lint:fix": "eslint --cache --fix \"./**/*.{ts,tsx,js,jsx,astro}\" && prettier --write --experimental-cli --cache ."
