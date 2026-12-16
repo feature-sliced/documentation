@@ -166,7 +166,7 @@ export default defineConfig({
                                 ja: "技術",
                                 uz: "Texnologiya",
                                 tr: "Teknolojiler",
-                                ko: "기술별 적용",
+                                ko: "프레임워크와 라이브러리",
                             },
                             items: [
                                 {
