@@ -1,0 +1,828 @@
+---
+title: Использование с Redux
+sidebar:
+  order: 3
+---
+
+import { Aside, FileTree, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Когда в проекте на FSD появляется Redux, нужно решить, где собирать хранилище, куда класть его части и как всё это типизировать.
+
+Примеры написаны для Redux Toolkit 2, React Redux 9 и Redux 5.
+
+## Структура проекта \{#project-structure\}
+
+Все примеры взяты из небольшого магазина с двумя страницами: каталогом и корзиной.
+
+<FileTree>
+- src
+  - app
+    - store
+      - root-reducer.ts
+      - listener-middleware.ts
+      - store.ts сборка хранилища
+      - index.ts
+    - providers
+      - store-provider.tsx
+  - pages
+    - catalog
+      - model
+        - filters-slice.ts состояние, нужное только каталогу
+      - ui
+        - cart-counter.tsx
+        - catalog.tsx
+      - index.ts
+    - cart
+      - model
+        - checkout.ts
+        - select-cart-lines.ts
+      - ui
+        - cart.tsx
+      - index.ts
+  - entities
+    - cart
+      - model
+        - cart-slice.ts состояние, нужное обеим страницам
+      - index.ts
+  - shared
+    - api
+      - base-query.ts токен и обработка 401
+      - base-api.ts общий экземпляр RTK Query
+      - endpoints
+        - products.ts
+        - orders.ts
+      - index.ts
+    - auth
+      - auth-slice.ts
+      - index.ts
+    - config/
+    - store
+      - hooks.ts типизированные хуки
+      - index.ts
+</FileTree>
+
+Redux-слайсы, селекторы и thunk-функции кладите в сегмент `model`.
+
+## Где размещать состояние \{#where-to-store-state\}
+
+| Состояние | Где разместить |
+| --- | --- |
+| Нужно одному компоненту: открыто ли меню, текст в поле | `useState` - Redux не нужен |
+| Нужно одной странице | `pages/*/model` |
+| Нужно одному переиспользуемому сценарию | `features/*/model` |
+| Описывает бизнес-понятие и нужно в нескольких местах | `entities/*/model` |
+| Данные с сервера | кеш RTK Query, эндпоинты в `shared/api` |
+| Сессия и токен | `shared/auth` |
+
+## Создание Redux-слайсов \{#creating-slices\}
+
+### Состояние для нескольких страниц \{#shared-state\}
+
+Корзина нужна обеим страницам, поэтому её состояние лежит в `entities`:
+
+```typescript title="src/entities/cart/model/cart-slice.ts"
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+
+interface ICartState {
+    quantities: Record<string, number>;
+}
+
+const initialState: ICartState = {
+    quantities: {},
+};
+
+export const cartSlice = createSlice({
+    name: 'cart',
+    initialState,
+    reducers: {
+        productAdded: (state, { payload: id }: PayloadAction<string>) => {
+            state.quantities[id] = (state.quantities[id] ?? 0) + 1;
+        },
+        productRemoved: (state, { payload: id }: PayloadAction<string>) => {
+            delete state.quantities[id];
+        },
+        cartCleared: () => initialState,
+    },
+    selectors: {
+        selectQuantities: state => state.quantities,
+        selectCartCount: state => Object.values(state.quantities).reduce((sum, quantity) => sum + quantity, 0),
+    },
+});
+
+export const { productAdded, productRemoved, cartCleared } = cartSlice.actions;
+export const { selectQuantities, selectCartCount } = cartSlice.selectors;
+```
+
+Корзина хранит только идентификаторы и количество. Названия и цены приходят с сервера, копировать их сюда не нужно.
+
+Называйте действия по тому, что произошло, а не по тому, какое поле меняется: `productAdded`, а не `setQuantities`. На событие смогут отреагировать и другие Redux-слайсы.
+
+### Состояние одной страницы \{#page-state\}
+
+Поиск нужен только каталогу, но не должен сбрасываться, когда пользователь уходит в корзину и возвращается:
+
+```typescript title="src/pages/catalog/model/filters-slice.ts"
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+
+const initialState = {
+    search: '',
+};
+
+export const filtersSlice = createSlice({
+    name: 'catalogFilters',
+    initialState,
+    reducers: {
+        searchChanged: (state, { payload }: PayloadAction<string>) => {
+            state.search = payload;
+        },
+    },
+    selectors: {
+        selectSearch: state => state.search,
+    },
+});
+
+export const { searchChanged } = filtersSlice.actions;
+export const { selectSearch } = filtersSlice.selectors;
+```
+
+Имена Redux-слайсов общие на всё приложение, поэтому `catalogFilters` лучше, чем `filters`. Если имена совпадут, `combineSlices` без предупреждения оставит только последний Redux-слайс.
+
+### Без RTK или в старых версиях \{#without-rtk\}
+
+Если в проекте нет RTK, держите типы действий, их создатели, редьюсер и селекторы вместе в сегменте `model`.
+
+Если в вашей версии RTK нет поля `selectors`, пишите селекторы обычными функциями: `(state: IStateWithCart) => state.cart.quantities`. В интерфейсе `IStateWithCart` опишите только ключ `cart`, тогда общий тип состояния не понадобится.
+
+## Сборка хранилища \{#store-setup\}
+
+```typescript title="src/app/store/root-reducer.ts"
+import { combineSlices } from '@reduxjs/toolkit';
+import { filtersSlice } from 'pages/catalog';
+import { cartSlice } from 'entities/cart';
+import { baseApi } from 'shared/api';
+import { authSlice } from 'shared/auth';
+
+export const rootReducer = combineSlices(baseApi, authSlice, cartSlice, filtersSlice);
+```
+
+```typescript title="src/app/store/store.ts"
+import { configureStore } from '@reduxjs/toolkit';
+import { baseApi } from 'shared/api';
+import { rootReducer } from './root-reducer';
+
+export const store = configureStore({
+    reducer: rootReducer,
+    middleware: getDefaultMiddleware => getDefaultMiddleware().concat(baseApi.middleware),
+});
+```
+
+`combineSlices` берёт ключи из имён Redux-слайсов. Чтобы задать их вручную, используйте `combineReducers`.
+
+```tsx title="src/app/providers/store-provider.tsx"
+import type { ReactNode } from 'react';
+import { Provider } from 'react-redux';
+import { store } from '../store';
+
+interface IStoreProviderProps {
+    children: ReactNode;
+}
+
+export const StoreProvider = ({ children }: IStoreProviderProps) => (
+    <Provider store={ store }>
+        { children }
+    </Provider>
+);
+```
+
+<Aside>
+
+Если страницы загружаются лениво, импорт `filtersSlice` из `pages/catalog` может затянуть код страницы в основной бандл. Тогда [подключайте редьюсеры лениво](#lazy-loading).
+
+</Aside>
+
+## Типизация \{#typing\}
+
+Полный тип состояния известен только в `app`, а типизированные хуки нужны и нижним слоям. Решить это можно тремя способами.
+
+| Способ | Когда подходит |
+| --- | --- |
+| Без общего типа состояния | Вариант по умолчанию для RTK 2 |
+| Глобальные типы | Нужен доступ ко всему состоянию, например через `getState` в thunk-функциях |
+| Корневой редьюсер в `shared` | Редьюсеры подключаются лениво |
+
+<Tabs>
+
+<TabItem label="Без общего типа">
+
+Селекторы, объявленные внутри `createSlice`, сами знают свою часть состояния: `selectCartCount` подойдёт любое состояние с ключом `cart`. Обычный `useSelector` выведет типы сам, и типизировать останется только `dispatch`:
+
+```typescript title="src/shared/store/hooks.ts"
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import { useDispatch } from 'react-redux';
+
+export type TAppDispatch = ThunkDispatch<unknown, unknown, UnknownAction>;
+
+export const useAppDispatch = useDispatch.withTypes<TAppDispatch>();
+```
+
+У этого способа есть цена: если забыть подключить редьюсер к хранилищу, TypeScript промолчит, и ошибка всплывёт только в браузере.
+
+</TabItem>
+
+<TabItem label="Глобальные типы">
+
+Слой `app` объявляет типы глобально, а `shared` использует их без импорта. Связь между слоями получается неявной, но эти типы почти не меняются, поэтому на практике она редко мешает:
+
+```typescript title="src/app/store/store.ts"
+// ...
+
+declare global {
+    type TRootState = ReturnType<typeof store.getState>;
+    type TAppDispatch = typeof store.dispatch;
+}
+```
+
+```typescript title="src/shared/store/hooks.ts"
+import { useDispatch, useSelector } from 'react-redux';
+
+export const useAppDispatch = useDispatch.withTypes<TAppDispatch>();
+export const useAppSelector = useSelector.withTypes<TRootState>();
+```
+
+```typescript title="src/shared/store/create-app-async-thunk.ts"
+import { createAsyncThunk } from '@reduxjs/toolkit';
+
+interface IThunkConfig {
+    state: TRootState;
+    dispatch: TAppDispatch;
+}
+
+export const createAppAsyncThunk = createAsyncThunk.withTypes<IThunkConfig>();
+```
+
+Если вы выбрали этот способ, уберите из следующих примеров строку `import type { TAppDispatch } from 'shared/store'`: глобальные типы импортировать не нужно.
+
+С `TRootState` любому слою видно всё состояние приложения. Не пользуйтесь этим, чтобы читать чужие данные напрямую, как `state.cart.quantities`: для этого есть селекторы.
+
+</TabItem>
+
+<TabItem label="Корневой редьюсер в shared">
+
+Корневой редьюсер лежит в `shared` и ничего не знает о Redux-слайсах. Каждый из них подключает себя сам и дополняет тип состояния. Пример — в разделе [«Ленивое подключение редьюсеров»](#lazy-loading).
+
+</TabItem>
+
+</Tabs>
+
+## Использование в компонентах \{#usage-in-components\}
+
+Подписывайтесь на хранилище там, где данные выводятся. Если читать счётчик корзины прямо в `Catalog`, каждое добавление товара перерисует весь список, поэтому счётчик вынесен в отдельный компонент:
+
+```tsx title="src/pages/catalog/ui/cart-counter.tsx"
+import { useSelector } from 'react-redux';
+import { selectCartCount } from 'entities/cart';
+
+export const CartCounter = () => {
+    const count = useSelector(selectCartCount);
+
+    return (
+        <p>Товаров в корзине: { count }</p>
+    );
+};
+```
+
+```tsx title="src/pages/catalog/ui/catalog.tsx"
+import { useSelector } from 'react-redux';
+import { productAdded } from 'entities/cart';
+import { useGetProductsQuery } from 'shared/api';
+import { useAppDispatch } from 'shared/store';
+import { searchChanged, selectSearch } from '../model/filters-slice';
+import { CartCounter } from './cart-counter';
+
+export const Catalog = () => {
+    const dispatch = useAppDispatch();
+    const search = useSelector(selectSearch);
+    const { data: products, isLoading } = useGetProductsQuery();
+
+    if (isLoading) {
+        return (
+            <div>Загрузка...</div>
+        );
+    }
+
+    return (
+        <>
+            <CartCounter />
+            <input value={ search } onChange={ ({ target }) => dispatch(searchChanged(target.value)) } />
+            <ul>
+                { products?.map(({ id, title }) => title.includes(search) && (
+                    <li key={ id }>
+                        { title }
+                        <button onClick={ () => dispatch(productAdded(id)) }>В корзину</button>
+                    </li>
+                )) }
+            </ul>
+        </>
+    );
+};
+```
+
+## Асинхронная логика \{#async-logic\}
+
+### RTK Query \{#rtk-query\}
+
+Создавайте один экземпляр `createApi` на каждый базовый URL, а не на каждую сущность. Теги работают только внутри одного экземпляра: создание заказа не обновит список товаров, если они живут в разных. Общий экземпляр положите в `shared/api`, а эндпоинты добавляйте через `injectEndpoints`:
+
+```typescript title="src/shared/api/base-api.ts"
+import { createApi } from '@reduxjs/toolkit/query/react';
+import { baseQuery } from './base-query';
+
+export const baseApi = createApi({
+    reducerPath: 'api',
+    baseQuery,
+    tagTypes: ['Product'],
+    endpoints: () => ({}),
+});
+```
+
+#### Токен и ошибка 401 \{#auth-in-base-query\}
+
+Токен лежит в `shared/auth`, поэтому `shared/api` читает его обычным селектором, и тип состояния из `app` не нужен:
+
+```typescript title="src/shared/auth/auth-slice.ts"
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+
+interface IAuthState {
+    token: string | null;
+}
+
+const initialState: IAuthState = {
+    token: null,
+};
+
+export const authSlice = createSlice({
+    name: 'auth',
+    initialState,
+    reducers: {
+        sessionStarted: (state, { payload }: PayloadAction<string>) => {
+            state.token = payload;
+        },
+        sessionEnded: () => initialState,
+    },
+    selectors: {
+        selectToken: state => state.token,
+    },
+});
+
+export const { sessionStarted, sessionEnded } = authSlice.actions;
+export const { selectToken } = authSlice.selectors;
+```
+
+```typescript title="src/shared/api/base-query.ts"
+import {
+    fetchBaseQuery,
+    type BaseQueryFn,
+    type FetchArgs,
+    type FetchBaseQueryError,
+} from '@reduxjs/toolkit/query/react';
+import { selectToken, sessionEnded } from 'shared/auth';
+import { API_URL } from 'shared/config';
+
+type TStateWithAuth = Parameters<typeof selectToken>[0];
+type TBaseQuery = BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError>;
+
+const fetchWithToken = fetchBaseQuery({
+    baseUrl: API_URL,
+    prepareHeaders: (headers, { getState }) => {
+        const token = selectToken(getState() as TStateWithAuth);
+
+        if (token) {
+            headers.set('Authorization', `Bearer ${ token }`);
+        }
+
+        return headers;
+    },
+});
+
+export const baseQuery: TBaseQuery = async (args, api, extraOptions) => {
+    const result = await fetchWithToken(args, api, extraOptions);
+
+    if (result.error?.status === 401 && selectToken(api.getState() as TStateWithAuth)) {
+        api.dispatch(sessionEnded());
+    }
+
+    return result;
+};
+```
+
+Не убирайте проверку токена: без неё запросы зациклятся. После сброса кеша открытая страница повторит их уже без токена, снова получит 401 и снова сбросит кеш.
+
+#### Где размещать эндпоинты \{#where-to-store-endpoints\}
+
+<Tabs>
+
+<TabItem label="В shared/api">
+
+Начинайте с этого варианта. Он подходит для CRUD-операций и запросов, которые нужны в нескольких местах:
+
+```typescript title="src/shared/api/endpoints/products.ts"
+import { baseApi } from '../base-api';
+
+export interface IProduct {
+    id: string;
+    title: string;
+    price: number;
+}
+
+export const productsApi = baseApi.injectEndpoints({
+    endpoints: build => ({
+        getProducts: build.query<IProduct[], void>({
+            query: () => '/products',
+            providesTags: ['Product'],
+        }),
+    }),
+});
+
+export const { useGetProductsQuery } = productsApi;
+```
+
+```typescript title="src/shared/api/endpoints/orders.ts"
+import { baseApi } from '../base-api';
+
+export interface IOrder {
+    id: string;
+}
+
+export type TOrderItems = Record<string, number>;
+
+export const ordersApi = baseApi.injectEndpoints({
+    endpoints: build => ({
+        createOrder: build.mutation<IOrder, TOrderItems>({
+            query: body => ({ url: '/orders', method: 'POST', body }),
+            invalidatesTags: ['Product'],
+        }),
+    }),
+});
+
+export const { useCreateOrderMutation } = ordersApi;
+```
+
+</TabItem>
+
+<TabItem label="В сегменте api слайса">
+
+Подходит, если запрос нужен только одной странице или фиче:
+
+```typescript title="src/pages/catalog/api/recommendations.ts"
+import { baseApi, type IProduct } from 'shared/api';
+
+const recommendationsApi = baseApi.injectEndpoints({
+    endpoints: build => ({
+        getRecommendations: build.query<IProduct[], void>({
+            query: () => '/recommendations',
+            providesTags: ['Product'],
+        }),
+    }),
+});
+
+export const { useGetRecommendationsQuery } = recommendationsApi;
+```
+
+</TabItem>
+
+<TabItem label="В entities">
+
+Подходит, если сущности в проекте уже есть и запрос тесно связан с логикой одной из них. Код такой же, как в предыдущей вкладке, только лежит в `entities/product/api`.
+
+</TabItem>
+
+</Tabs>
+
+Список тегов в `tagTypes` общий для всего приложения. Если он сильно разросся, добавляйте теги прямо в слайсе через `baseApi.enhanceEndpoints({ addTagTypes: [...] })`.
+
+Если вы генерируете эндпоинты из OpenAPI с помощью `@rtk-query/codegen-openapi`, результат тоже кладите в `shared/api`. Сами файлы не правьте, иначе следующая генерация всё затрёт. Теги и настройки добавляйте рядом, через `enhanceEndpoints`.
+
+<Aside>
+
+Не копируйте ответы RTK Query в свои Redux-слайсы. Одни и те же данные окажутся в двух местах, и синхронизировать их придётся вручную. Если они нужны в селекторе, возьмите `endpoints.*.select()`, как в разделе [«Селекторы на основе нескольких слайсов»](#combining-selectors).
+
+</Aside>
+
+### Thunk-функции \{#thunks\}
+
+Кладите thunk-функцию рядом с состоянием, которым она управляет. Если ей нужны несколько слайсов, поднимите её на слой выше. Например, оформление заказа отправляет запрос и очищает корзину, поэтому лежит на странице:
+
+```typescript title="src/pages/cart/model/checkout.ts"
+import { cartCleared } from 'entities/cart';
+import { ordersApi, type TOrderItems } from 'shared/api';
+import type { TAppDispatch } from 'shared/store';
+
+export const checkout = (items: TOrderItems) => async (dispatch: TAppDispatch) => {
+    const { id } = await dispatch(ordersApi.endpoints.createOrder.initiate(items, { track: false })).unwrap();
+
+    dispatch(cartCleared());
+
+    return id;
+};
+```
+
+## Связь между слайсами \{#communication-between-slices\}
+
+### Селекторы на основе нескольких слайсов \{#combining-selectors\}
+
+Количество хранится в корзине, а цены — в кеше RTK Query. Встречаются они на странице:
+
+```typescript title="src/pages/cart/model/select-cart-lines.ts"
+import { createSelector } from '@reduxjs/toolkit';
+import { selectQuantities } from 'entities/cart';
+import { productsApi } from 'shared/api';
+
+interface ICartLine {
+    id: string;
+    title: string;
+    total: number;
+}
+
+const selectProducts = createSelector(
+    [productsApi.endpoints.getProducts.select()],
+    ({ data }) => data,
+);
+
+export const selectCartLines = createSelector(
+    [selectQuantities, selectProducts],
+    (quantities, products = []) => products.reduce<ICartLine[]>((lines, { id, title, price }) => {
+        if (id in quantities) {
+            lines.push({ id, title, total: price * quantities[id] });
+        }
+
+        return lines;
+    }, []),
+);
+```
+
+`selectProducts` берёт из кеша только `data`, иначе список пересчитывался бы при каждой смене статуса запроса.
+
+`select()` только читает кеш, поэтому запрос нужно отправить отдельно. Для этого подойдёт `useQuerySubscription`: в отличие от `useGetProductsQuery`, он не перерисовывает компонент, когда меняется статус запроса:
+
+```tsx title="src/pages/cart/ui/cart.tsx"
+import { useSelector } from 'react-redux';
+import { selectQuantities } from 'entities/cart';
+import { productsApi } from 'shared/api';
+import { useAppDispatch } from 'shared/store';
+import { checkout } from '../model/checkout';
+import { selectCartLines } from '../model/select-cart-lines';
+
+export const Cart = () => {
+    const dispatch = useAppDispatch();
+    const lines = useSelector(selectCartLines);
+    const quantities = useSelector(selectQuantities);
+
+    productsApi.endpoints.getProducts.useQuerySubscription();
+
+    return (
+        <>
+            <ul>
+                { lines.map(({ id, title, total }) => (
+                    <li key={ id }>{ title }: { total }</li>
+                )) }
+            </ul>
+            <button onClick={ () => dispatch(checkout(quantities)) }>Оформить заказ</button>
+        </>
+    );
+};
+```
+
+### Реакция на действие с нижнего слоя \{#reacting-to-lower-layers\}
+
+Корзина может сама очищаться после успешного заказа. Для этого обработайте действие с нижнего слоя в `extraReducers`, а `cartCleared` из `checkout` уберите:
+
+```typescript title="src/entities/cart/model/cart-slice.ts"
+import { ordersApi } from 'shared/api';
+
+export const cartSlice = createSlice({
+    // ...
+    extraReducers: builder => {
+        builder.addMatcher(ordersApi.endpoints.createOrder.matchFulfilled, () => initialState);
+    },
+});
+```
+
+### Сброс состояния при выходе \{#reset-on-logout\}
+
+Если каждый Redux-слайс сам обрабатывает `sessionEnded`, рано или поздно в одном из них обработчик забудут, и следующий пользователь увидит чужие данные. Надёжнее сбрасывать всё состояние сразу в корневом редьюсере:
+
+```typescript title="src/app/store/root-reducer.ts"
+import { combineSlices, type UnknownAction } from '@reduxjs/toolkit';
+import { filtersSlice } from 'pages/catalog';
+import { cartSlice } from 'entities/cart';
+import { baseApi } from 'shared/api';
+import { authSlice, sessionEnded } from 'shared/auth';
+
+const appReducer = combineSlices(baseApi, authSlice, cartSlice, filtersSlice);
+
+type TAppState = ReturnType<typeof appReducer>;
+
+export const rootReducer = (state: TAppState | undefined, action: UnknownAction) => {
+    if (sessionEnded.match(action)) {
+        return appReducer({ api: state?.api }, action);
+    }
+
+    return appReducer(state, action);
+};
+```
+
+Ключ `api` остаётся на месте намеренно: в нём лежат служебные данные RTK Query. Кеш запросов очищайте отдельно, через `resetApiState`. Пример — в разделе [«Listener middleware»](#listener-middleware).
+
+### Слайсы на одном слое \{#same-layer-slices\}
+
+Если двум слайсам одного слоя нужно взаимодействовать, пробуйте варианты по порядку:
+
+1. **Объедините слайсы**, если они всегда меняются вместе.
+2. **Поднимите сценарий выше.** Пусть действия обоих слайсов отправляет thunk-функция на странице или в фиче, как `checkout`.
+3. **Свяжите их в `app`** с помощью listener middleware.
+4. **Используйте `@x`-нотацию**, если сущности не разделить.
+
+### Listener middleware \{#listener-middleware\}
+
+Обработчики, которые касаются всего приложения, кладите в `app`. Например, очистку кеша RTK Query при выходе:
+
+```typescript title="src/app/store/listener-middleware.ts"
+import { createListenerMiddleware } from '@reduxjs/toolkit';
+import { baseApi } from 'shared/api';
+import { sessionEnded } from 'shared/auth';
+
+export const listenerMiddleware = createListenerMiddleware();
+
+listenerMiddleware.startListening({
+    actionCreator: sessionEnded,
+    effect: (_, { dispatch }) => {
+        dispatch(baseApi.util.resetApiState());
+    },
+});
+```
+
+В `configureStore` этот middleware должен идти первым:
+
+```typescript
+middleware: getDefaultMiddleware => getDefaultMiddleware()
+    .prepend(listenerMiddleware.middleware)
+    .concat(baseApi.middleware),
+```
+
+Обработчик, который относится к одному слайсу, оставьте в этом слайсе, а в `app` только подключите. Например, корзина отправляет событие в аналитику:
+
+```typescript title="src/entities/cart/model/track-cart.ts"
+import type { ThunkDispatch, TypedStartListening, UnknownAction } from '@reduxjs/toolkit';
+import { track } from 'shared/analytics';
+import { productAdded } from './cart-slice';
+
+type TStartListening = TypedStartListening<unknown, ThunkDispatch<unknown, unknown, UnknownAction>>;
+
+export const trackCart = (startListening: TStartListening) => {
+    startListening({
+        actionCreator: productAdded,
+        effect: ({ payload: id }) => track('product_added', id),
+    });
+};
+```
+
+```typescript title="src/app/store/listener-middleware.ts"
+import { trackCart } from 'entities/cart';
+
+// ...
+
+trackCart(listenerMiddleware.startListening);
+```
+
+<Aside>
+
+С `redux-saga` и `redux-observable` всё так же: саги и эпики лежат в `model` своих слайсов, а корневая сага или эпик — в `app/store`.
+
+</Aside>
+
+## Ленивое подключение редьюсеров \{#lazy-loading\}
+
+Чтобы редьюсер загружался вместе со своей страницей, перенесите корневой редьюсер в `shared`, а Redux-слайсы пусть подключают себя сами:
+
+```typescript title="src/shared/store/root-reducer.ts"
+import { combineSlices } from '@reduxjs/toolkit';
+import { baseApi } from 'shared/api';
+import { authSlice } from 'shared/auth';
+
+export interface ILazyLoadedSlices {}
+
+export const rootReducer = combineSlices(baseApi, authSlice).withLazyLoadedSlices<ILazyLoadedSlices>();
+
+export type TRootState = ReturnType<typeof rootReducer>;
+```
+
+```typescript title="src/shared/store/hooks.ts"
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import { useDispatch, useSelector } from 'react-redux';
+import type { TRootState } from './root-reducer';
+
+export type TAppDispatch = ThunkDispatch<TRootState, unknown, UnknownAction>;
+
+export const useAppDispatch = useDispatch.withTypes<TAppDispatch>();
+export const useAppSelector = useSelector.withTypes<TRootState>();
+```
+
+```typescript title="src/pages/catalog/model/filters-slice.ts"
+import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
+import { rootReducer } from 'shared/store';
+
+const initialState = {
+    search: '',
+};
+
+const filtersSlice = createSlice({
+    name: 'catalogFilters',
+    initialState,
+    reducers: {
+        searchChanged: (state, { payload }: PayloadAction<string>) => {
+            state.search = payload;
+        },
+    },
+    selectors: {
+        selectSearch: state => state.search,
+    },
+});
+
+declare module 'shared/store' {
+    export interface ILazyLoadedSlices extends WithSlice<typeof filtersSlice> {}
+}
+
+const injectedSlice = filtersSlice.injectInto(rootReducer);
+
+export const { searchChanged } = injectedSlice.actions;
+export const { selectSearch } = injectedSlice.selectors;
+```
+
+```typescript title="src/app/store/store.ts"
+import { configureStore } from '@reduxjs/toolkit';
+import { baseApi } from 'shared/api';
+import { rootReducer } from 'shared/store';
+
+export const store = configureStore({
+    reducer: rootReducer,
+    middleware: getDefaultMiddleware => getDefaultMiddleware().concat(baseApi.middleware),
+});
+```
+
+На что обратить внимание:
+
+- Уберите `filtersSlice` из публичного API страницы: в `app` он больше не нужен.
+- Сразу после подключения `state.catalogFilters` ещё пуст: он появится только со следующим действием. Читайте его через селекторы из `injectedSlice`, они вернут начальное состояние.
+- [Сброс состояния](#reset-on-logout) по-прежнему делайте в `app`: оберните там `rootReducer` из `shared/store`.
+- Не забудьте экспортировать `ILazyLoadedSlices` из публичного API `shared/store`. Иначе `declare module` не дополнит тип состояния, и TypeScript об этом не предупредит.
+
+С эндпоинтами RTK Query ничего делать не нужно: они подключаются, когда импортируется их файл.
+
+## Серверный рендеринг \{#ssr\}
+
+Если на сервере хранилище одно на всех, данные разных пользователей смешаются. Поэтому вместо готового `store` экспортируйте функцию, которая его создаёт:
+
+```typescript title="src/app/store/store.ts"
+import { configureStore } from '@reduxjs/toolkit';
+import { baseApi } from 'shared/api';
+import { rootReducer } from './root-reducer';
+
+export const makeStore = () => configureStore({
+    reducer: rootReducer,
+    middleware: getDefaultMiddleware => getDefaultMiddleware().concat(baseApi.middleware),
+});
+```
+
+```tsx title="src/app/providers/store-provider.tsx"
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import { Provider } from 'react-redux';
+import { makeStore } from '../store';
+
+interface IStoreProviderProps {
+    children: ReactNode;
+}
+
+export const StoreProvider = ({ children }: IStoreProviderProps) => {
+    const [store] = useState(makeStore);
+
+    return (
+        <Provider store={ store }>
+            { children }
+        </Provider>
+    );
+};
+```
+
+Директива `'use client'` нужна, если вы используете App Router в Next.js: серверным компонентам хранилище недоступно.
+
+`makeStore` пригодится и без серверного рендеринга: в тестах удобно создавать для каждого своё хранилище.
+
+## См. также \{#see-also\}
+
+- [Документация Redux Toolkit](https://redux-toolkit.js.org/)
+- [Документация React Redux](https://react-redux.js.org/)
+- [Рекомендации по стилю кода Redux](https://redux.js.org/style-guide/)
+- [Разделение кода в RTK Query](https://redux-toolkit.js.org/rtk-query/usage/code-splitting)
+- [Настройка Redux Toolkit с Next.js](https://redux-toolkit.js.org/usage/nextjs)
