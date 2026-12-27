@@ -201,7 +201,7 @@ export default defineConfig({
                         ru: "Справочник",
                         ja: "参考書",
                         tr: "Referans",
-                        ko: "레퍼런스",
+                        ko: "핵심 개념과 규칙",
                     },
                     items: [{ autogenerate: { directory: "docs/reference" } }],
                 },
@@ -210,7 +210,7 @@ export default defineConfig({
                     translations: {
                         ru: "Ресурсы",
                         tr: "Kaynaklar",
-                        ko: "리소스",
+                        ko: "참고 자료",
                     },
                     items: [
                         {
