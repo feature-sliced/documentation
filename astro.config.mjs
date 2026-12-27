@@ -234,7 +234,7 @@ export default defineConfig({
                         ru: "О нас",
                         ja: "メソッドについて",
                         tr: "Hakkında",
-                        ko: "소개",
+                        ko: "FSD 소개",
                     },
                     items: [
                         {
@@ -252,7 +252,7 @@ export default defineConfig({
                                 ru: "Понимание",
                                 ja: "理解",
                                 tr: "Anlama",
-                                ko: "이해하기",
+                                ko: "설계 배경과 원칙",
                             },
                             items: [
                                 {
