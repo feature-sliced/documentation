@@ -123,7 +123,7 @@ export default defineConfig({
                         ru: "Гайды",
                         ja: "ガイド",
                         tr: "Rehberler",
-                        ko: "가이드",
+                        ko: "FSD 적용 가이드",
                     },
                     items: [
                         {
@@ -132,7 +132,7 @@ export default defineConfig({
                                 ru: "Примеры",
                                 ja: "例",
                                 tr: "Örnekler",
-                                ko: "예제",
+                                ko: "구현 예시",
                             },
                             items: [
                                 {
