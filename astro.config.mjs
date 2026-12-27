@@ -183,7 +183,7 @@ export default defineConfig({
                                 ja: "コード臭いと問題",
                                 uz: "Muammolar",
                                 tr: "Bilinen Sorunlar",
-                                ko: "코드 스멜과 이슈",
+                                ko: "코드 스멜과 설계 문제",
                             },
                             items: [
                                 {
