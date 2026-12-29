@@ -1,0 +1,255 @@
+---
+title: Использование с Zustand
+sidebar:
+  order: 4
+---
+
+import { Aside, FileTree } from '@astrojs/starlight/components';
+
+В проекте на FSD удобнее держать не одно общее хранилище Zustand, а несколько небольших: по одному в каждом слайсе, где оно нужно.
+
+В документации Zustand совет обратный: собрать из частей одно хранилище на всё приложение. С FSD это плохо сочетается: собирать его придётся в `app`, а нужно оно слоям ниже, которым импортировать из `app` нельзя.
+
+Примеры написаны на Zustand 5.
+
+## Создание хранилищ \{#creating-stores\}
+
+Место для состояния зависит от того, где оно используется:
+
+| Состояние | Где хранить |
+| --- | --- |
+| Нужно только одному компоненту: открыто ли меню, что введено в поле | `useState`, Zustand тут не нужен |
+| Относится к конкретной странице или фиче | сегмент `model` её слайса |
+| Данные с сервера | кеш TanStack Query или другой библиотеки для запросов |
+| Сессия и токен | `shared/auth` |
+| Настройки интерфейса, например тема | `shared/store` |
+
+Корзина нужна и в каталоге, и на странице заказа, поэтому её хранилище лежит в `features`:
+
+<FileTree>
+- src
+  - pages
+    - catalog
+      - ui
+        - cart-counter.tsx
+        - catalog.tsx
+      - index.ts
+    - cart
+      - model
+        - checkout.ts
+        - use-cart-lines.ts
+      - ui
+        - cart.tsx
+      - index.ts
+  - features
+    - cart
+      - model
+        - cart-store.ts хранилище корзины
+      - index.ts
+</FileTree>
+
+```typescript title="src/features/cart/model/cart-store.ts"
+import { create } from 'zustand';
+
+interface ICartState {
+    quantities: Record<string, number>;
+}
+
+const initialState: ICartState = {
+    quantities: {},
+};
+
+const useCartStore = create<ICartState>()(() => initialState);
+
+export const addProduct = (id: string) => useCartStore.setState(({ quantities }) => ({
+    quantities: { ...quantities, [id]: (quantities[id] ?? 0) + 1 },
+}));
+
+export const clearCart = () => useCartStore.setState(initialState);
+
+export const getQuantities = () => useCartStore.getState().quantities;
+
+export const useQuantities = () => useCartStore(({ quantities }) => quantities);
+
+export const useCartCount = () => useCartStore(
+    ({ quantities }) => Object.values(quantities).reduce((sum, quantity) => sum + quantity, 0),
+);
+```
+
+Сам `useCartStore` лучше оставить внутри слайса, а наружу отдать готовые хуки и функции. Тогда корзину можно изменить только через `addProduct` и `clearCart`, а если поменяется структура состояния, страницы переписывать не придётся.
+
+<Aside title="Серверный рендеринг">
+
+Если хранилище заполняется при рендеринге на сервере, на уровне модуля его лучше не держать: оно окажется общим для всех пользователей. Вместо этого слайс может экспортировать провайдер, который сам создаёт хранилище. Лежать он может там же, в `model`, а подключить его можно в `app` или на отдельной странице, смотря где нужно состояние.
+
+</Aside>
+
+## Использование в компонентах \{#usage-in-components\}
+
+На страницах остаётся импортировать из слайса готовые хуки и функции:
+
+```tsx title="src/pages/catalog/ui/cart-counter.tsx"
+import { useCartCount } from 'features/cart';
+
+export const CartCounter = () => {
+    const count = useCartCount();
+
+    return (
+        <p>Товаров в корзине: { count }</p>
+    );
+};
+```
+
+```tsx title="src/pages/catalog/ui/catalog.tsx"
+import { useQuery } from '@tanstack/react-query';
+import { addProduct } from 'features/cart';
+import { productsQuery } from 'shared/api';
+import { CartCounter } from './cart-counter';
+
+export const Catalog = () => {
+    const { data: products } = useQuery(productsQuery);
+
+    return (
+        <>
+            <CartCounter />
+            <ul>
+                { products?.map(({ id, title }) => (
+                    <li key={ id }>
+                        { title }
+                        <button onClick={ () => addProduct(id) }>В корзину</button>
+                    </li>
+                )) }
+            </ul>
+        </>
+    );
+};
+```
+
+## Связь между слайсами \{#communication-between-slices\}
+
+Если два слайса на одном слое всегда меняются вместе, их проще объединить. Если нет, связать их можно слоем выше, например на странице, где нужны оба.
+
+### Данные из нескольких источников \{#combining-data\}
+
+В корзине хранится только количество товаров, а названия и цены приходят с сервера. Страница собирает всё вместе в своём хуке:
+
+```typescript title="src/pages/cart/model/use-cart-lines.ts"
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useQuantities } from 'features/cart';
+import { productsQuery } from 'shared/api';
+
+interface ICartLine {
+    id: string;
+    title: string;
+    total: number;
+}
+
+export const useCartLines = () => {
+    const quantities = useQuantities();
+    const { data: products } = useQuery(productsQuery);
+
+    return useMemo(() => products?.reduce<ICartLine[]>((lines, { id, title, price }) => {
+        if (id in quantities) {
+            lines.push({ id, title, total: price * quantities[id] });
+        }
+
+        return lines;
+    }, []), [products, quantities]);
+};
+```
+
+Данные из двух хранилищ можно собрать точно так же.
+
+### Сценарий из нескольких шагов \{#multi-step-scenario\}
+
+При оформлении заказа нужно отправить запрос и очистить корзину. Для этого хватит обычной функции на странице:
+
+```typescript title="src/pages/cart/model/checkout.ts"
+import { clearCart, getQuantities } from 'features/cart';
+import { createOrder } from 'shared/api';
+
+export const checkout = async () => {
+    await createOrder(getQuantities());
+    clearCart();
+};
+```
+
+## Сброс состояния при выходе \{#reset-on-logout\}
+
+Можно сбрасывать хранилища по списку, но рано или поздно в него забудут добавить новое, и следующий пользователь увидит чужие данные. Надёжнее, если каждое хранилище попадает в этот список само, прямо при создании:
+
+```typescript title="src/shared/store/create-app-store.ts"
+import { create, type StateCreator } from 'zustand';
+
+type TReset = () => void;
+
+const resets = new Set<TReset>();
+
+export const createAppStore = <TState>(initializer: StateCreator<TState>) => {
+    const useStore = create<TState>()(initializer);
+
+    resets.add(() => useStore.setState(useStore.getInitialState(), true));
+
+    return useStore;
+};
+
+export const resetAppStores = () => resets.forEach(reset => reset());
+```
+
+`createAppStore` лежит в `shared`, так что доступна любому слайсу:
+
+<FileTree>
+- src
+  - shared
+    - api
+      - create-order.ts
+      - end-session.ts сброс при выходе
+      - products.ts запрос товаров
+      - query-client.ts
+      - index.ts
+    - auth
+      - session-store.ts
+      - index.ts
+    - store
+      - create-app-store.ts хранилища со сбросом
+      - index.ts
+</FileTree>
+
+В слайсах остаётся заменить `create` на `createAppStore`:
+
+```typescript title="src/features/cart/model/cart-store.ts"
+import { createAppStore } from 'shared/store';
+
+// ...
+
+const useCartStore = createAppStore<ICartState>(() => initialState);
+```
+
+Хранилище сессии в `shared/auth` можно создать так же, и токен сбросится вместе со всем остальным.
+
+При выходе нужно очистить и кеш запросов, поэтому удобно собрать всё в одной функции:
+
+```typescript title="src/shared/api/end-session.ts"
+import { resetAppStores } from 'shared/store';
+import { queryClient } from './query-client';
+
+export const endSession = () => {
+    resetAppStores();
+    queryClient.clear();
+};
+```
+
+`endSession` можно вызывать и по кнопке выхода, и при ответе 401.
+
+Если что-то должно пережить выход, например тема оформления, такое хранилище можно создать через обычный `create`.
+
+Хранилища из провайдеров `resetAppStores` не затрагивает. Чтобы сбросить и их, можно задать провайдеру `key`, например ID пользователя: когда он сменится, хранилище создастся заново.
+
+## См. также \{#see-also\}
+
+- [Документация Zustand](https://zustand.docs.pmnd.rs/)
+- [Действия вне хранилища](https://zustand.docs.pmnd.rs/learn/guides/practice-with-no-store-actions)
+- [Разделение хранилища на части](https://zustand.docs.pmnd.rs/learn/guides/slices-pattern)
+- [Сброс состояния](https://zustand.docs.pmnd.rs/learn/guides/how-to-reset-state)
+- [Настройка Zustand с Next.js](https://zustand.docs.pmnd.rs/learn/guides/nextjs)

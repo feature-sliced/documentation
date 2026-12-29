@@ -1,0 +1,255 @@
+---
+title: Usage with Zustand
+sidebar:
+  order: 4
+---
+
+import { Aside, FileTree } from '@astrojs/starlight/components';
+
+When you bring Zustand into an FSD project, the simplest approach is to give each slice that needs one its own store.
+
+The Zustand docs recommend something different: a single app-wide store assembled from smaller parts. That's a poor fit for FSD. Such a store can only be put together in `app`, yet it's the layers below that need it, so you'd have to find a way around the import rule to give them access.
+
+The examples use Zustand 5.
+
+## Creating stores \{#creating-stores\}
+
+Where a piece of state goes depends on who uses it:
+
+| State | Where it goes |
+| --- | --- |
+| Used by a single component, like an open menu or the text in a field | `useState` - no Zustand needed |
+| Belongs to a page or a feature | the `model` segment of that slice |
+| Server data | the cache of TanStack Query or another data-fetching library |
+| Session and token | `shared/auth` |
+| UI preferences, such as the theme | `shared/store` |
+
+The catalog and the cart page both use the cart, so its store lives in `features`:
+
+<FileTree>
+- src
+  - pages
+    - catalog
+      - ui
+        - cart-counter.tsx
+        - catalog.tsx
+      - index.ts
+    - cart
+      - model
+        - checkout.ts
+        - use-cart-lines.ts
+      - ui
+        - cart.tsx
+      - index.ts
+  - features
+    - cart
+      - model
+        - cart-store.ts the cart store
+      - index.ts
+</FileTree>
+
+```typescript title="src/features/cart/model/cart-store.ts"
+import { create } from 'zustand';
+
+interface ICartState {
+    quantities: Record<string, number>;
+}
+
+const initialState: ICartState = {
+    quantities: {},
+};
+
+const useCartStore = create<ICartState>()(() => initialState);
+
+export const addProduct = (id: string) => useCartStore.setState(({ quantities }) => ({
+    quantities: { ...quantities, [id]: (quantities[id] ?? 0) + 1 },
+}));
+
+export const clearCart = () => useCartStore.setState(initialState);
+
+export const getQuantities = () => useCartStore.getState().quantities;
+
+export const useQuantities = () => useCartStore(({ quantities }) => quantities);
+
+export const useCartCount = () => useCartStore(
+    ({ quantities }) => Object.values(quantities).reduce((sum, quantity) => sum + quantity, 0),
+);
+```
+
+Keep `useCartStore` itself private to the slice and export ready-made hooks and functions instead. That way, the cart can only change through `addProduct` and `clearCart`, and you can reshape the state without touching any pages.
+
+<Aside title="Server-side rendering">
+
+If you populate a store during server rendering, don't keep it at the module level, or all your users will end up sharing it. Instead, have the slice export a provider that creates the store. The provider can live in `model` too, and you can mount it in `app` or on a single page, depending on where the state is needed.
+
+</Aside>
+
+## Usage in components \{#usage-in-components\}
+
+Pages import the hooks and functions they need straight from the slice:
+
+```tsx title="src/pages/catalog/ui/cart-counter.tsx"
+import { useCartCount } from 'features/cart';
+
+export const CartCounter = () => {
+    const count = useCartCount();
+
+    return (
+        <p>Items in cart: { count }</p>
+    );
+};
+```
+
+```tsx title="src/pages/catalog/ui/catalog.tsx"
+import { useQuery } from '@tanstack/react-query';
+import { addProduct } from 'features/cart';
+import { productsQuery } from 'shared/api';
+import { CartCounter } from './cart-counter';
+
+export const Catalog = () => {
+    const { data: products } = useQuery(productsQuery);
+
+    return (
+        <>
+            <CartCounter />
+            <ul>
+                { products?.map(({ id, title }) => (
+                    <li key={ id }>
+                        { title }
+                        <button onClick={ () => addProduct(id) }>Add to cart</button>
+                    </li>
+                )) }
+            </ul>
+        </>
+    );
+};
+```
+
+## Communication between slices \{#communication-between-slices\}
+
+If two slices on the same layer always change together, consider merging them. Otherwise, connect them one layer up, for example on a page that uses both.
+
+### Combining data from several sources \{#combining-data\}
+
+The cart only stores quantities, while titles and prices come from the server. The page combines them in its own hook:
+
+```typescript title="src/pages/cart/model/use-cart-lines.ts"
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useQuantities } from 'features/cart';
+import { productsQuery } from 'shared/api';
+
+interface ICartLine {
+    id: string;
+    title: string;
+    total: number;
+}
+
+export const useCartLines = () => {
+    const quantities = useQuantities();
+    const { data: products } = useQuery(productsQuery);
+
+    return useMemo(() => products?.reduce<ICartLine[]>((lines, { id, title, price }) => {
+        if (id in quantities) {
+            lines.push({ id, title, total: price * quantities[id] });
+        }
+
+        return lines;
+    }, []), [products, quantities]);
+};
+```
+
+You can combine two stores the same way.
+
+### Multi-step flows \{#multi-step-scenario\}
+
+Checkout sends the order, then clears the cart. A plain function on the page is all it takes:
+
+```typescript title="src/pages/cart/model/checkout.ts"
+import { clearCart, getQuantities } from 'features/cart';
+import { createOrder } from 'shared/api';
+
+export const checkout = async () => {
+    await createOrder(getQuantities());
+    clearCart();
+};
+```
+
+## Resetting state on logout \{#reset-on-logout\}
+
+If you list the stores to reset by hand, sooner or later someone will forget to add a new one, and the next user will see somebody else's data. It's safer to have each store register its own reset when it's created:
+
+```typescript title="src/shared/store/create-app-store.ts"
+import { create, type StateCreator } from 'zustand';
+
+type TReset = () => void;
+
+const resets = new Set<TReset>();
+
+export const createAppStore = <TState>(initializer: StateCreator<TState>) => {
+    const useStore = create<TState>()(initializer);
+
+    resets.add(() => useStore.setState(useStore.getInitialState(), true));
+
+    return useStore;
+};
+
+export const resetAppStores = () => resets.forEach(reset => reset());
+```
+
+`createAppStore` lives in `shared`, so any slice can use it:
+
+<FileTree>
+- src
+  - shared
+    - api
+      - create-order.ts
+      - end-session.ts resets everything on logout
+      - products.ts the products query
+      - query-client.ts
+      - index.ts
+    - auth
+      - session-store.ts
+      - index.ts
+    - store
+      - create-app-store.ts stores that can be reset
+      - index.ts
+</FileTree>
+
+Slices now use `createAppStore` instead of `create`:
+
+```typescript title="src/features/cart/model/cart-store.ts"
+import { createAppStore } from 'shared/store';
+
+// ...
+
+const useCartStore = createAppStore<ICartState>(() => initialState);
+```
+
+You can create the session store in `shared/auth` the same way, and the token will be reset along with everything else.
+
+It's handy to reset the stores and the query cache in one place:
+
+```typescript title="src/shared/api/end-session.ts"
+import { resetAppStores } from 'shared/store';
+import { queryClient } from './query-client';
+
+export const endSession = () => {
+    resetAppStores();
+    queryClient.clear();
+};
+```
+
+`endSession` works for both the logout button and 401 responses.
+
+Anything that should survive a logout, like the theme, can stick with the regular `create`.
+
+Stores created in a provider aren't covered by `resetAppStores`. To reset them, change the provider's `key`, for example to the user's ID.
+
+## See also \{#see-also\}
+
+- [Zustand documentation](https://zustand.docs.pmnd.rs/)
+- [Practice with no store actions](https://zustand.docs.pmnd.rs/learn/guides/practice-with-no-store-actions)
+- [Slices pattern](https://zustand.docs.pmnd.rs/learn/guides/slices-pattern)
+- [How to reset state](https://zustand.docs.pmnd.rs/learn/guides/how-to-reset-state)
+- [Setup with Next.js](https://zustand.docs.pmnd.rs/learn/guides/nextjs)
