@@ -6,131 +6,330 @@ sidebar:
 
 import { FileTree } from '@astrojs/starlight/components';
 
-Electron applications have a special architecture consisting of multiple processes with different responsibilities. Applying FSD in such a context requires adapting the structure to the Electron specifics.
+An Electron app runs as several processes, each with its own responsibilities, so the standard FSD structure needs a few adjustments.
 
 <FileTree>
 - src
-  - app Common app layer
-    - main Main process
+  - app Entry points of all processes
+    - main
       - index.ts Main process entry point
-    - preload Preload script and Context Bridge
+      - ipc-handlers.ts Registers all IPC handlers
+    - preload
       - index.ts Preload entry point
-    - renderer Renderer process
+      - expose-api.ts Context Bridge
+    - renderer
       - index.html Renderer process entry point
   - main
-    - features
+    - features/
+    - entities
       - user
         - ipc
           - get-user.ts
-          - send-user.ts
-    - entities/
-    - shared/
+          - save-user.ts
+        - model
+          - user.ts
+        - index.ts
+    - shared
+      - lib
+        - ipc-main.ts Typed wrappers around ipcMain
+        - index.ts
   - renderer
     - pages
       - settings
         - ipc
-          - get-user.ts
-          - save-user.ts
+          - use-user.ts
         - ui
           - user.tsx
-        - index.ts
-      - home
-        - ui
-          - home.tsx
         - index.ts
     - widgets/
     - features/
     - entities/
     - shared/
-  - shared Common code between main and renderer
-    - ipc/ IPC description (event names, contracts)
+  - shared Code used by several processes
+    - ipc IPC contract
+      - channels.ts
+      - events.ts
+      - preload.ts
+      - window.d.ts
+      - index.ts
 </FileTree>
 
-## Public API rules
-Each process must have its own public API. For example, you can't import modules from `main` to `renderer`.
-Only the `src/shared` folder is public for both processes.
-It's also necessary for describing contracts for process interaction.
+## Process boundaries \{#process-boundaries\}
 
-## Additional changes to the standard structure
-It's suggested to use a new `ipc` segment, where interaction between processes takes place.
-The `pages` and `widgets` layers, based on their names, should not be present in `src/main`. You can use `features`, `entities` and `shared`.
-The `app` layer in `src` contains entry points for `main` and `renderer`, as well as the IPC.
-It's not desirable for segments in the `app` layer to have intersection points
+Processes don't import each other's code. Anything they share lives in `src/shared`, including the contracts they use to talk to each other.
 
-## Interaction example
+`main` and `renderer` use the same layer names, so give each process its own alias: `#` for `main`, `@` for `renderer`, and `shared` for the common code. With a separate `tsconfig` for each environment, imports from the wrong process won't compile:
 
-```typescript title="src/shared/ipc/channels.ts"
-export const CHANNELS = {
-    GET_USER_DATA: 'GET_USER_DATA',
-    SAVE_USER: 'SAVE_USER',
-} as const;
-
-export type TChannelKeys = keyof typeof CHANNELS;
-```
-
-```typescript title="src/shared/ipc/events.ts"
-import { CHANNELS } from './channels';
-
-export interface IEvents {
-    [CHANNELS.GET_USER_DATA]: {
-        args: void,
-        response?: { name: string; email: string; };
-    };
-    [CHANNELS.SAVE_USER]: {
-        args: { name: string; };
-        response: void;
-    };
+```json title="tsconfig.web.json"
+{
+    "compilerOptions": {
+        "jsx": "react-jsx",
+        "paths": {
+            "@/*": ["./src/renderer/*"],
+            "shared/*": ["./src/shared/*"]
+        }
+    },
+    "include": ["src/app/renderer", "src/renderer", "src/shared"]
 }
 ```
 
+Set up `tsconfig.node.json` for `main` and `preload` the same way, with the `#` alias. TypeScript won't stop you from importing the `electron` package in `renderer`, but the `no-restricted-imports` rule in ESLint will.
+
+Each process is a separate FSD root, so run Steiger on each of them: `steiger ./src/main && steiger ./src/renderer`. Turn off the `fsd/insignificant-slice` rule in its config: Steiger can't see imports from `src/app` in this setup, so it reports the slices used there as unused.
+
+## Changes to the standard structure \{#structure-changes\}
+
+- **The `ipc` segment** holds the code that talks to other processes. In `main`, these are the channel handlers. In `renderer`, you only need it when a call requires some logic around it, such as a subscription. A simple `window.electron` call can stay right in the component.
+- **`main` has no `pages` or `widgets`**, because it has no interface. Use `features`, `entities`, and `shared`.
+- **The `app` layer** contains the entry points of all processes. Its folders shouldn't import from each other.
+
+## Interaction example \{#interaction-example\}
+
+The settings page displays the user and lets them change their name, while the data itself lives in the main process.
+
+### Contract \{#ipc-contract\}
+
+Describe every channel in `shared/ipc`. Here, `invoke` is a request from `renderer` that gets a response, and `subscribe` is an event from `main`. If you need `send` or `sendSync`, add separate kinds with their own call types. As the number of channels grows, split `events.ts` by topic.
+
+```typescript title="src/shared/ipc/channels.ts"
+export const CHANNELS = {
+    GET_USER: 'get-user',
+    SAVE_USER: 'save-user',
+    USER_CHANGED: 'user-changed',
+} as const;
+
+export type TChannel = typeof CHANNELS[keyof typeof CHANNELS];
+```
+
+```typescript title="src/shared/ipc/events.ts"
+import type { CHANNELS, TChannel } from './channels';
+
+type TIpcKind = 'invoke' | 'subscribe';
+
+interface IEvent<K extends TIpcKind, A = void, R = void> {
+    kind: K;
+    args: A;
+    response: R;
+}
+
+export interface IUser {
+    name: string;
+    email: string;
+}
+
+export interface ISaveUserArgs {
+    name: string;
+}
+
+export interface IEvents {
+    [CHANNELS.GET_USER]: IEvent<'invoke', void, IUser>;
+    [CHANNELS.SAVE_USER]: IEvent<'invoke', ISaveUserArgs>;
+    [CHANNELS.USER_CHANGED]: IEvent<'subscribe', IUser>;
+}
+
+export type TChannelOf<K extends TIpcKind> = {
+    [C in TChannel]: IEvents[C]['kind'] extends K ? C : never;
+}[TChannel];
+```
+
+The type of `window.electron` is derived from this description:
+
 ```typescript title="src/shared/ipc/preload.ts"
-import { CHANNELS } from './channels';
+import type { TChannel } from './channels';
 import type { IEvents } from './events';
 
-type TOptionalArgs<T> = T extends void ? [] : [args: T];
+export type TIpcArgs<C extends TChannel> = [IEvents[C]['args']] extends [void] ? [] : [args: IEvents[C]['args']];
+
+export type TIpcListener<C extends TChannel> = (...args: TIpcArgs<C>) => void;
+
+type TIpcCall<C extends TChannel> = (...args: TIpcArgs<C>) => Promise<IEvents[C]['response']>;
+
+type TIpcSubscribe<C extends TChannel> = (listener: TIpcListener<C>) => () => void;
 
 export type TElectronAPI = {
-    [K in keyof typeof CHANNELS]: (...args: TOptionalArgs<IEvents[typeof CHANNELS[K]]['args']>) => IEvents[typeof CHANNELS[K]]['response'];
+    [C in TChannel]: IEvents[C]['kind'] extends 'subscribe' ? TIpcSubscribe<C> : TIpcCall<C>;
 };
 ```
 
-```typescript title="src/app/preload/index.ts"
-import { contextBridge, ipcRenderer } from 'electron';
-import { CHANNELS, type TElectronAPI } from 'shared/ipc';
+```typescript title="src/shared/ipc/window.d.ts"
+import type { TElectronAPI } from './preload';
+
+declare global {
+    interface Window {
+        electron: TElectronAPI;
+    }
+}
+```
+
+### Preload \{#preload\}
+
+If you add a channel to the contract but forget it here, the code won't compile:
+
+```typescript title="src/app/preload/expose-api.ts"
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { CHANNELS, type TChannelOf, type TElectronAPI, type TIpcArgs, type TIpcListener } from 'shared/ipc';
+
+const subscribe = <C extends TChannelOf<'subscribe'>>(channel: C) => (listener: TIpcListener<C>) => {
+    const handler = (_: IpcRendererEvent, ...args: TIpcArgs<C>) => listener(...args);
+
+    ipcRenderer.on(channel, handler);
+
+    return () => {
+        ipcRenderer.removeListener(channel, handler);
+    };
+};
 
 const API: TElectronAPI = {
-    [CHANNELS.GET_USER_DATA]: () => ipcRenderer.sendSync(CHANNELS.GET_USER_DATA),
+    [CHANNELS.GET_USER]: () => ipcRenderer.invoke(CHANNELS.GET_USER),
     [CHANNELS.SAVE_USER]: args => ipcRenderer.invoke(CHANNELS.SAVE_USER, args),
-} as const;
+    [CHANNELS.USER_CHANGED]: subscribe(CHANNELS.USER_CHANGED),
+};
 
 contextBridge.exposeInMainWorld('electron', API);
 ```
 
-```typescript title="src/main/features/user/ipc/send-user.ts"
-import { ipcMain } from 'electron';
-import { CHANNELS } from 'shared/ipc';
+### Main process \{#main-process\}
 
-export const sendUser = () => {
-    ipcMain.on(CHANNELS.GET_USER_DATA, ev => {
-        ev.returnValue = {
-            name: 'John Doe',
-            email: 'john.doe@example.com',
-        };
+`ipcMain` accepts any channel name and any arguments, so wrap it in functions typed against the contract:
+
+```typescript title="src/main/shared/lib/ipc-main.ts"
+import { ipcMain, type WebContents } from 'electron';
+import type { IEvents, TChannelOf, TIpcArgs } from 'shared/ipc';
+
+type TInvokeListener<C extends TChannelOf<'invoke'>> = (...args: TIpcArgs<C>) => IEvents[C]['response'] | Promise<IEvents[C]['response']>;
+
+export const handle = <C extends TChannelOf<'invoke'>>(channel: C, listener: TInvokeListener<C>) => {
+    ipcMain.handle(channel, (_, ...args) => listener(...args as TIpcArgs<C>));
+};
+
+export const emit = <C extends TChannelOf<'subscribe'>>(webContents: WebContents, channel: C, ...args: TIpcArgs<C>) => {
+    webContents.send(channel, ...args);
+};
+```
+
+Handlers live in the slice that owns the data:
+
+```typescript title="src/main/entities/user/model/user.ts"
+import type { ISaveUserArgs, IUser } from 'shared/ipc';
+
+let user: IUser = {
+    name: 'John Doe',
+    email: 'john.doe@example.com',
+};
+
+export const getUser = () => user;
+
+export const updateUser = ({ name }: ISaveUserArgs) => {
+    user = { ...user, name };
+
+    return user;
+};
+```
+
+```typescript title="src/main/entities/user/ipc/get-user.ts"
+import { handle } from '#/shared/lib';
+import { CHANNELS } from 'shared/ipc';
+import { getUser } from '../model/user';
+
+export const registerGetUser = () => {
+    handle(CHANNELS.GET_USER, getUser);
+};
+```
+
+```typescript title="src/main/entities/user/ipc/save-user.ts"
+import { BrowserWindow } from 'electron';
+import { emit, handle } from '#/shared/lib';
+import { CHANNELS } from 'shared/ipc';
+import { updateUser } from '../model/user';
+
+export const registerSaveUser = () => {
+    handle(CHANNELS.SAVE_USER, args => {
+        const user = updateUser(args);
+
+        BrowserWindow.getAllWindows().forEach(({ webContents }) => emit(webContents, CHANNELS.USER_CHANGED, user));
     });
 };
 ```
 
-```typescript title="src/renderer/pages/user-settings/ipc/get-user.ts"
-import { CHANNELS } from 'shared/ipc';
+The `app` layer registers all the handlers. Call `registerIpcHandlers` in `app/main/index.ts` before creating the first window:
 
-export const getUser = () => {
-    const user = window.electron[CHANNELS.GET_USER_DATA]();
+```typescript title="src/app/main/ipc-handlers.ts"
+import { registerGetUser, registerSaveUser } from '#/entities/user';
 
-    return user ?? { name: 'John Donte', email: 'john.donte@example.com' };
+export const registerIpcHandlers = () => {
+    registerGetUser();
+    registerSaveUser();
 };
 ```
 
+### Renderer process \{#renderer-process\}
+
+Loading the user and subscribing to changes takes more than a single call, so this code goes in the `ipc` segment:
+
+```typescript title="src/renderer/pages/settings/ipc/use-user.ts"
+import { useEffect, useState } from 'react';
+import { CHANNELS, type IUser } from 'shared/ipc';
+
+export const useUser = () => {
+    const [user, setUser] = useState<IUser | null>(null);
+
+    useEffect(() => {
+        const unsubscribe = window.electron[CHANNELS.USER_CHANGED](setUser);
+
+        void window.electron[CHANNELS.GET_USER]().then(setUser);
+
+        return unsubscribe;
+    }, []);
+
+    return user;
+};
+```
+
+```tsx title="src/renderer/pages/settings/ui/user.tsx"
+import { CHANNELS } from 'shared/ipc';
+import { useUser } from '../ipc/use-user';
+
+export const User = () => {
+    const user = useUser();
+
+    if (!user) {
+        return null;
+    }
+
+    return (
+        <>
+            <p>{ user.name }, { user.email }</p>
+            <input
+                defaultValue={ user.name }
+                onBlur={ ({ target }) => void window.electron[CHANNELS.SAVE_USER]({ name: target.value }) }
+            />
+        </>
+    );
+};
+```
+
+## Utility processes \{#utility-processes\}
+
+If you move heavy or unstable code to a `utilityProcess`, treat it like the other processes. Give it its own folder with layers, an entry point in `app`, an alias, and a contract in `shared/ipc`. For example, here's where a `worker` process would go:
+
+<FileTree>
+- src
+  - app
+    - worker
+      - index.ts Worker entry point
+  - worker
+    - features/
+    - entities/
+    - shared/
+  - shared
+    - ipc
+      - worker.ts Contract between main and worker
+</FileTree>
+
+In `main`, the feature that needs the process should be the one to start it and call its methods. If several features need it, move that code to `main/shared/lib`.
+
 ## See also
+
 - [Process Model Documentation](https://www.electronjs.org/docs/latest/tutorial/process-model)
 - [Context Isolation Documentation](https://www.electronjs.org/docs/latest/tutorial/context-isolation)
 - [Inter-Process Communication Documentation](https://www.electronjs.org/docs/latest/tutorial/ipc)

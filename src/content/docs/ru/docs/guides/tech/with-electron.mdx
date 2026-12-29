@@ -10,127 +10,326 @@ Electron-приложения имеют особую архитектуру, с
 
 <FileTree>
 - src
-  - app
+  - app Точки входа всех процессов
     - main
-      - index.ts
+      - index.ts Точка входа main-процесса
+      - ipc-handlers.ts Регистрация всех IPC-обработчиков
     - preload
-      - index.ts
+      - index.ts Точка входа preload-скрипта
+      - expose-api.ts Context Bridge
     - renderer
-      - index.html
+      - index.html Точка входа renderer-процесса
   - main
-    - features
+    - features/
+    - entities
       - user
         - ipc
           - get-user.ts
-          - send-user.ts
-    - entities/
-    - shared/
-  - renderer/
-    - pages/
-      - settings/
-        - ipc/
-          - get-user.ts
           - save-user.ts
+        - model
+          - user.ts
+        - index.ts
+    - shared
+      - lib
+        - ipc-main.ts Типизированные обёртки над ipcMain
+        - index.ts
+  - renderer
+    - pages
+      - settings
+        - ipc
+          - use-user.ts
         - ui
           - user.tsx
-        - index.ts
-      - home
-        - ui
-          - home.tsx
         - index.ts
     - widgets/
     - features/
     - entities/
     - shared/
-  - shared/
-    - ipc/
+  - shared Общий код для нескольких процессов
+    - ipc IPC-контракт
+      - channels.ts
+      - events.ts
+      - preload.ts
+      - window.d.ts
+      - index.ts
 </FileTree>
 
-## Правила для публичного API
-Каждый процесс должен иметь свой публичный API, как пример, нельзя импортировать модули из `main` в `renderer`.
-Общедоступным между процессами кодом является только папка `src/shared`.
-Она же необходима для описания контрактов по взаимодействию процессов.
+## Границы процессов \{#process-boundaries\}
 
-## Дополнительные изменения в стандартной структуре
-Предлагается использовать новый сегмент `ipc`, в котором происходит взаимодействие между процессами.
-Слои `pages` и `widgets`, исходя из названия, не должны присутствовать в `src/main`, вы можете использовать `features`, `entities` и `shared`.
-Слой `app` в `src` содержит точки входа для `main` и `renderer`, а также IPC.
-Сегментам в слое `app` нежелательно иметь точек пересечения
+Процессы не импортируют код друг друга. Всё общее лежит в `src/shared`, в том числе контракты, по которым они общаются между собой.
 
-## Пример взаимодействия
+В `main` и `renderer` есть слои с одинаковыми названиями, поэтому дайте каждому процессу свой алиас: `#` для `main`, `@` для `renderer` и `shared` для общего кода. Если завести отдельный `tsconfig` для каждого окружения, импорт из чужого процесса не скомпилируется:
 
-```typescript title="src/shared/ipc/channels.ts"
-export const CHANNELS = {
-    GET_USER_DATA: 'GET_USER_DATA',
-    SAVE_USER: 'SAVE_USER',
-} as const;
-
-export type TChannelKeys = keyof typeof CHANNELS;
-```
-
-```typescript title="src/shared/ipc/events.ts"
-import { CHANNELS } from './channels';
-
-export interface IEvents {
-    [CHANNELS.GET_USER_DATA]: {
-        args: void,
-        response?: { name: string; email: string; };
-    };
-    [CHANNELS.SAVE_USER]: {
-        args: { name: string; };
-        response: void;
-    };
+```json title="tsconfig.web.json"
+{
+    "compilerOptions": {
+        "jsx": "react-jsx",
+        "paths": {
+            "@/*": ["./src/renderer/*"],
+            "shared/*": ["./src/shared/*"]
+        }
+    },
+    "include": ["src/app/renderer", "src/renderer", "src/shared"]
 }
 ```
 
+Так же настройте `tsconfig.node.json` для `main` и `preload`, только с алиасом `#`. Импорт пакета `electron` в `renderer` TypeScript не запретит, но с этим справится правило `no-restricted-imports` в ESLint.
+
+Каждый процесс — отдельный корень FSD, поэтому запускайте Steiger для каждого из них: `steiger ./src/main && steiger ./src/renderer`. В его конфиге отключите правило `fsd/insignificant-slice`: при таком запуске Steiger не видит импорты из `src/app` и считает слайсы, которые используются только там, лишними.
+
+## Изменения в стандартной структуре \{#structure-changes\}
+
+- **Сегмент `ipc`** содержит код, который общается с другими процессами. В `main` это обработчики каналов. В `renderer` он нужен, только когда вокруг вызова есть логика, например подписка. Простой вызов `window.electron` можно оставить прямо в компоненте.
+- **В `main` нет `pages` и `widgets`**, потому что в нём нет интерфейса. Используйте `features`, `entities` и `shared`.
+- **Слой `app`** содержит точки входа всех процессов. Его папки не должны импортировать код друг друга.
+
+## Пример взаимодействия \{#interaction-example\}
+
+Страница настроек показывает пользователя и меняет его имя, а сами данные хранятся в main-процессе.
+
+### Контракт \{#ipc-contract\}
+
+Опишите все каналы в `shared/ipc`. Здесь `invoke` — это запрос из `renderer`, на который приходит ответ, а `subscribe` — событие из `main`. Если понадобятся `send` или `sendSync`, добавьте для них отдельные виды со своим типом вызова. Когда каналов станет много, разделите `events.ts` по темам.
+
+```typescript title="src/shared/ipc/channels.ts"
+export const CHANNELS = {
+    GET_USER: 'get-user',
+    SAVE_USER: 'save-user',
+    USER_CHANGED: 'user-changed',
+} as const;
+
+export type TChannel = typeof CHANNELS[keyof typeof CHANNELS];
+```
+
+```typescript title="src/shared/ipc/events.ts"
+import type { CHANNELS, TChannel } from './channels';
+
+type TIpcKind = 'invoke' | 'subscribe';
+
+interface IEvent<K extends TIpcKind, A = void, R = void> {
+    kind: K;
+    args: A;
+    response: R;
+}
+
+export interface IUser {
+    name: string;
+    email: string;
+}
+
+export interface ISaveUserArgs {
+    name: string;
+}
+
+export interface IEvents {
+    [CHANNELS.GET_USER]: IEvent<'invoke', void, IUser>;
+    [CHANNELS.SAVE_USER]: IEvent<'invoke', ISaveUserArgs>;
+    [CHANNELS.USER_CHANGED]: IEvent<'subscribe', IUser>;
+}
+
+export type TChannelOf<K extends TIpcKind> = {
+    [C in TChannel]: IEvents[C]['kind'] extends K ? C : never;
+}[TChannel];
+```
+
+Из этого описания выводится тип `window.electron`:
+
 ```typescript title="src/shared/ipc/preload.ts"
-import { CHANNELS } from './channels';
+import type { TChannel } from './channels';
 import type { IEvents } from './events';
 
-type TOptionalArgs<T> = T extends void ? [] : [args: T];
+export type TIpcArgs<C extends TChannel> = [IEvents[C]['args']] extends [void] ? [] : [args: IEvents[C]['args']];
+
+export type TIpcListener<C extends TChannel> = (...args: TIpcArgs<C>) => void;
+
+type TIpcCall<C extends TChannel> = (...args: TIpcArgs<C>) => Promise<IEvents[C]['response']>;
+
+type TIpcSubscribe<C extends TChannel> = (listener: TIpcListener<C>) => () => void;
 
 export type TElectronAPI = {
-    [K in keyof typeof CHANNELS]: (...args: TOptionalArgs<IEvents[typeof CHANNELS[K]]['args']>) => IEvents[typeof CHANNELS[K]]['response'];
+    [C in TChannel]: IEvents[C]['kind'] extends 'subscribe' ? TIpcSubscribe<C> : TIpcCall<C>;
 };
 ```
 
-```typescript title="src/app/preload/index.ts"
-import { contextBridge, ipcRenderer } from 'electron';
-import { CHANNELS, type TElectronAPI } from 'shared/ipc';
+```typescript title="src/shared/ipc/window.d.ts"
+import type { TElectronAPI } from './preload';
+
+declare global {
+    interface Window {
+        electron: TElectronAPI;
+    }
+}
+```
+
+### Preload \{#preload\}
+
+Если добавить канал в контракт и забыть про него здесь, код не скомпилируется:
+
+```typescript title="src/app/preload/expose-api.ts"
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { CHANNELS, type TChannelOf, type TElectronAPI, type TIpcArgs, type TIpcListener } from 'shared/ipc';
+
+const subscribe = <C extends TChannelOf<'subscribe'>>(channel: C) => (listener: TIpcListener<C>) => {
+    const handler = (_: IpcRendererEvent, ...args: TIpcArgs<C>) => listener(...args);
+
+    ipcRenderer.on(channel, handler);
+
+    return () => {
+        ipcRenderer.removeListener(channel, handler);
+    };
+};
 
 const API: TElectronAPI = {
-    [CHANNELS.GET_USER_DATA]: () => ipcRenderer.sendSync(CHANNELS.GET_USER_DATA),
+    [CHANNELS.GET_USER]: () => ipcRenderer.invoke(CHANNELS.GET_USER),
     [CHANNELS.SAVE_USER]: args => ipcRenderer.invoke(CHANNELS.SAVE_USER, args),
-} as const;
+    [CHANNELS.USER_CHANGED]: subscribe(CHANNELS.USER_CHANGED),
+};
 
 contextBridge.exposeInMainWorld('electron', API);
 ```
 
-```typescript title="src/main/features/user/ipc/send-user.ts"
-import { ipcMain } from 'electron';
-import { CHANNELS } from 'shared/ipc';
+### Main-процесс \{#main-process\}
 
-export const sendUser = () => {
-    ipcMain.on(CHANNELS.GET_USER_DATA, ev => {
-        ev.returnValue = {
-            name: 'John Doe',
-            email: 'john.doe@example.com',
-        };
+`ipcMain` принимает любые строки и аргументы, поэтому оберните его в функции, которые сверяют их с контрактом:
+
+```typescript title="src/main/shared/lib/ipc-main.ts"
+import { ipcMain, type WebContents } from 'electron';
+import type { IEvents, TChannelOf, TIpcArgs } from 'shared/ipc';
+
+type TInvokeListener<C extends TChannelOf<'invoke'>> = (...args: TIpcArgs<C>) => IEvents[C]['response'] | Promise<IEvents[C]['response']>;
+
+export const handle = <C extends TChannelOf<'invoke'>>(channel: C, listener: TInvokeListener<C>) => {
+    ipcMain.handle(channel, (_, ...args) => listener(...args as TIpcArgs<C>));
+};
+
+export const emit = <C extends TChannelOf<'subscribe'>>(webContents: WebContents, channel: C, ...args: TIpcArgs<C>) => {
+    webContents.send(channel, ...args);
+};
+```
+
+Обработчики лежат в том слайсе, которому принадлежат данные:
+
+```typescript title="src/main/entities/user/model/user.ts"
+import type { ISaveUserArgs, IUser } from 'shared/ipc';
+
+let user: IUser = {
+    name: 'John Doe',
+    email: 'john.doe@example.com',
+};
+
+export const getUser = () => user;
+
+export const updateUser = ({ name }: ISaveUserArgs) => {
+    user = { ...user, name };
+
+    return user;
+};
+```
+
+```typescript title="src/main/entities/user/ipc/get-user.ts"
+import { handle } from '#/shared/lib';
+import { CHANNELS } from 'shared/ipc';
+import { getUser } from '../model/user';
+
+export const registerGetUser = () => {
+    handle(CHANNELS.GET_USER, getUser);
+};
+```
+
+```typescript title="src/main/entities/user/ipc/save-user.ts"
+import { BrowserWindow } from 'electron';
+import { emit, handle } from '#/shared/lib';
+import { CHANNELS } from 'shared/ipc';
+import { updateUser } from '../model/user';
+
+export const registerSaveUser = () => {
+    handle(CHANNELS.SAVE_USER, args => {
+        const user = updateUser(args);
+
+        BrowserWindow.getAllWindows().forEach(({ webContents }) => emit(webContents, CHANNELS.USER_CHANGED, user));
     });
 };
 ```
 
-```typescript title="src/renderer/pages/user-settings/ipc/get-user.ts"
-import { CHANNELS } from 'shared/ipc';
+Все обработчики регистрируются в слое `app`. Вызовите `registerIpcHandlers` в `app/main/index.ts` до создания первого окна:
 
-export const getUser = () => {
-    const user = window.electron[CHANNELS.GET_USER_DATA]();
+```typescript title="src/app/main/ipc-handlers.ts"
+import { registerGetUser, registerSaveUser } from '#/entities/user';
 
-    return user ?? { name: 'John Donte', email: 'john.donte@example.com' };
+export const registerIpcHandlers = () => {
+    registerGetUser();
+    registerSaveUser();
 };
 ```
 
+### Renderer-процесс \{#renderer-process\}
+
+Загрузка пользователя с подпиской на изменения — это уже не один вызов, поэтому она лежит в сегменте `ipc`:
+
+```typescript title="src/renderer/pages/settings/ipc/use-user.ts"
+import { useEffect, useState } from 'react';
+import { CHANNELS, type IUser } from 'shared/ipc';
+
+export const useUser = () => {
+    const [user, setUser] = useState<IUser | null>(null);
+
+    useEffect(() => {
+        const unsubscribe = window.electron[CHANNELS.USER_CHANGED](setUser);
+
+        void window.electron[CHANNELS.GET_USER]().then(setUser);
+
+        return unsubscribe;
+    }, []);
+
+    return user;
+};
+```
+
+```tsx title="src/renderer/pages/settings/ui/user.tsx"
+import { CHANNELS } from 'shared/ipc';
+import { useUser } from '../ipc/use-user';
+
+export const User = () => {
+    const user = useUser();
+
+    if (!user) {
+        return null;
+    }
+
+    return (
+        <>
+            <p>{ user.name }, { user.email }</p>
+            <input
+                defaultValue={ user.name }
+                onBlur={ ({ target }) => void window.electron[CHANNELS.SAVE_USER]({ name: target.value }) }
+            />
+        </>
+    );
+};
+```
+
+## Дополнительные процессы \{#utility-processes\}
+
+Если вы выносите тяжёлый или нестабильный код в `utilityProcess`, относитесь к нему как к остальным процессам: ему нужны своя папка со слоями, точка входа в `app`, алиас и контракт в `shared/ipc`. Например, так в структуру встанет процесс `worker`:
+
+<FileTree>
+- src
+  - app
+    - worker
+      - index.ts Точка входа процесса worker
+  - worker
+    - features/
+    - entities/
+    - shared/
+  - shared
+    - ipc
+      - worker.ts Контракт между main и worker
+</FileTree>
+
+В `main` держите запуск процесса и вызов его методов в той фиче, которой он нужен. Если его используют несколько фич, перенесите этот код в `main/shared/lib`.
+
 ## См. также
+
 - [Документация по моделям процессов](https://www.electronjs.org/docs/latest/tutorial/process-model)
 - [Документация по изоляции контекстов](https://www.electronjs.org/docs/latest/tutorial/context-isolation)
 - [Документация по IPC](https://www.electronjs.org/docs/latest/tutorial/ipc)
