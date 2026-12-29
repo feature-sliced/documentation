@@ -4,22 +4,36 @@ sidebar:
   order: 4
 ---
 
-import { FileTree } from '@astrojs/starlight/components';
+import { Aside, FileTree } from '@astrojs/starlight/components';
 
-Когда в проекте на FSD появляется Zustand, удобнее всего завести отдельное хранилище в каждом слайсе, которому оно нужно.
+В проекте на FSD удобнее держать не одно общее хранилище Zustand, а несколько небольших: по одному в каждом слайсе, где оно нужно.
 
-Документация Zustand советует другое: одно хранилище на приложение, собранное из частей. В FSD это неудобно. Собрать его можно только в `app`, а пользоваться им нужно слоям ниже, и доступ к нему пришлось бы передавать в обход импортов.
+В документации Zustand совет обратный: собрать из частей одно хранилище на всё приложение. С FSD это плохо сочетается: собирать его придётся в `app`, а нужно оно слоям ниже, которым импортировать из `app` нельзя.
 
-Примеры написаны для Zustand 5.
+Примеры написаны на Zustand 5.
 
-## Структура проекта \{#project-structure\}
+## Создание хранилищ \{#creating-stores\}
 
-Все примеры взяты из небольшого магазина, где корзина нужна нескольким страницам.
+Место для состояния зависит от того, где оно используется:
+
+| Состояние | Где хранить |
+| --- | --- |
+| Нужно только одному компоненту: открыто ли меню, что введено в поле | `useState`, Zustand тут не нужен |
+| Относится к конкретной странице или фиче | сегмент `model` её слайса |
+| Данные с сервера | кеш TanStack Query или другой библиотеки для запросов |
+| Сессия и токен | `shared/auth` |
+| Настройки интерфейса, например тема | `shared/store` |
+
+Корзина нужна и в каталоге, и на странице заказа, поэтому её хранилище лежит в `features`:
 
 <FileTree>
 - src
-  - app/
   - pages
+    - catalog
+      - ui
+        - cart-counter.tsx
+        - catalog.tsx
+      - index.ts
     - cart
       - model
         - checkout.ts
@@ -27,39 +41,14 @@ import { FileTree } from '@astrojs/starlight/components';
       - ui
         - cart.tsx
       - index.ts
-  - entities
+  - features
     - cart
       - model
         - cart-store.ts хранилище корзины
       - index.ts
-  - shared
-    - api
-      - create-order.ts
-      - end-session.ts сброс при выходе
-      - products.ts запрос товаров
-      - query-client.ts
-      - index.ts
-    - auth
-      - session-store.ts
-      - index.ts
-    - store
-      - create-app-store.ts хранилища со сбросом
-      - index.ts
 </FileTree>
 
-## Где размещать состояние \{#where-to-store-state\}
-
-| Состояние | Где разместить |
-| --- | --- |
-| Нужно одному компоненту: открыто ли меню, текст в поле | `useState` - Zustand не нужен |
-| Относится к странице, сценарию или бизнес-сущности | сегмент `model` этого слайса |
-| Данные с сервера | кеш TanStack Query или другой библиотеки для запросов |
-| Сессия и токен | `shared/auth` |
-| Настройки интерфейса, например тема | `shared/store` |
-
-## Создание хранилищ \{#creating-stores\}
-
-```typescript title="src/entities/cart/model/cart-store.ts"
+```typescript title="src/features/cart/model/cart-store.ts"
 import { create } from 'zustand';
 
 interface ICartState {
@@ -87,18 +76,67 @@ export const useCartCount = () => useCartStore(
 );
 ```
 
-Из слайса лучше экспортировать готовые хуки и функции, а не сам `useCartStore`. Тогда корзину не изменят в обход `addProduct` и `clearCart`, а структуру состояния можно будет менять, не трогая страницы.
+Сам `useCartStore` лучше оставить внутри слайса, а наружу отдать готовые хуки и функции. Тогда корзину можно изменить только через `addProduct` и `clearCart`, а если поменяется структура состояния, страницы переписывать не придётся.
 
-## Связь между слайсами \{#cross-slice-communication\}
+<Aside title="Серверный рендеринг">
+
+Если хранилище заполняется при рендеринге на сервере, на уровне модуля его лучше не держать: оно окажется общим для всех пользователей. Вместо этого слайс может экспортировать провайдер, который сам создаёт хранилище. Лежать он может там же, в `model`, а подключить его можно в `app` или на отдельной странице, смотря где нужно состояние.
+
+</Aside>
+
+## Использование в компонентах \{#usage-in-components\}
+
+На страницах остаётся импортировать из слайса готовые хуки и функции:
+
+```tsx title="src/pages/catalog/ui/cart-counter.tsx"
+import { useCartCount } from 'features/cart';
+
+export const CartCounter = () => {
+    const count = useCartCount();
+
+    return (
+        <p>Товаров в корзине: { count }</p>
+    );
+};
+```
+
+```tsx title="src/pages/catalog/ui/catalog.tsx"
+import { useQuery } from '@tanstack/react-query';
+import { addProduct } from 'features/cart';
+import { productsQuery } from 'shared/api';
+import { CartCounter } from './cart-counter';
+
+export const Catalog = () => {
+    const { data: products } = useQuery(productsQuery);
+
+    return (
+        <>
+            <CartCounter />
+            <ul>
+                { products?.map(({ id, title }) => (
+                    <li key={ id }>
+                        { title }
+                        <button onClick={ () => addProduct(id) }>В корзину</button>
+                    </li>
+                )) }
+            </ul>
+        </>
+    );
+};
+```
+
+## Связь между слайсами \{#communication-between-slices\}
+
+Если два слайса на одном слое всегда меняются вместе, их проще объединить. Если нет, связать их можно слоем выше, например на странице, где нужны оба.
 
 ### Данные из нескольких источников \{#combining-data\}
 
-Корзина знает количество, а названия и цены приходят с сервера. Соединяет их страница, в своём хуке:
+В корзине хранится только количество товаров, а названия и цены приходят с сервера. Страница собирает всё вместе в своём хуке:
 
 ```typescript title="src/pages/cart/model/use-cart-lines.ts"
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useQuantities } from 'entities/cart';
+import { useQuantities } from 'features/cart';
 import { productsQuery } from 'shared/api';
 
 interface ICartLine {
@@ -121,14 +159,14 @@ export const useCartLines = () => {
 };
 ```
 
-Так же можно соединить и два хранилища: хуки обоих слайсов вызываются в хуке слоем выше.
+Данные из двух хранилищ можно собрать точно так же.
 
 ### Сценарий из нескольких шагов \{#multi-step-scenario\}
 
-Для него хватит обычной функции на странице:
+При оформлении заказа нужно отправить запрос и очистить корзину. Для этого хватит обычной функции на странице:
 
 ```typescript title="src/pages/cart/model/checkout.ts"
-import { clearCart, getQuantities } from 'entities/cart';
+import { clearCart, getQuantities } from 'features/cart';
 import { createOrder } from 'shared/api';
 
 export const checkout = async () => {
@@ -139,7 +177,7 @@ export const checkout = async () => {
 
 ## Сброс состояния при выходе \{#reset-on-logout\}
 
-Если перечислять хранилища для сброса вручную, однажды новое забудут добавить, и следующий пользователь увидит чужие данные. Надёжнее, когда каждое само регистрирует свой сброс при создании:
+Можно сбрасывать хранилища по списку, но рано или поздно в него забудут добавить новое, и следующий пользователь увидит чужие данные. Надёжнее, если каждое хранилище попадает в этот список само, прямо при создании:
 
 ```typescript title="src/shared/store/create-app-store.ts"
 import { create, type StateCreator } from 'zustand';
@@ -159,9 +197,28 @@ export const createAppStore = <TState>(initializer: StateCreator<TState>) => {
 export const resetAppStores = () => resets.forEach(reset => reset());
 ```
 
-В слайсах вместо `create` теперь используется `createAppStore`:
+`createAppStore` лежит в `shared`, так что доступна любому слайсу:
 
-```typescript title="src/entities/cart/model/cart-store.ts"
+<FileTree>
+- src
+  - shared
+    - api
+      - create-order.ts
+      - end-session.ts сброс при выходе
+      - products.ts запрос товаров
+      - query-client.ts
+      - index.ts
+    - auth
+      - session-store.ts
+      - index.ts
+    - store
+      - create-app-store.ts хранилища со сбросом
+      - index.ts
+</FileTree>
+
+В слайсах остаётся заменить `create` на `createAppStore`:
+
+```typescript title="src/features/cart/model/cart-store.ts"
 import { createAppStore } from 'shared/store';
 
 // ...
@@ -169,9 +226,9 @@ import { createAppStore } from 'shared/store';
 const useCartStore = createAppStore<ICartState>(() => initialState);
 ```
 
-Сессию в `shared/auth` можно создать так же, тогда токен сбросится вместе с остальным.
+Хранилище сессии в `shared/auth` можно создать так же, и токен сбросится вместе со всем остальным.
 
-Хранилища и кеш запросов удобно сбрасывать в одном месте:
+При выходе нужно очистить и кеш запросов, поэтому удобно собрать всё в одной функции:
 
 ```typescript title="src/shared/api/end-session.ts"
 import { resetAppStores } from 'shared/store';
@@ -183,79 +240,11 @@ export const endSession = () => {
 };
 ```
 
-Функция `endSession` пригодится и для кнопки выхода, и для ответа 401.
+`endSession` можно вызывать и по кнопке выхода, и при ответе 401.
 
-То, что должно пережить выход, например тему оформления, можно создать через обычный `create`.
+Если что-то должно пережить выход, например тема оформления, такое хранилище можно создать через обычный `create`.
 
-## Серверный рендеринг \{#ssr\}
-
-Хранилищу, которое заполняется при рендеринге на сервере, нужен свой экземпляр на каждый запрос, а значит, и провайдер:
-
-```typescript title="src/entities/cart/model/make-cart-store.ts"
-import { createStore } from 'zustand';
-
-export type TQuantities = Record<string, number>;
-
-export interface ICartStore {
-    quantities: TQuantities;
-    addProduct: (id: string) => void;
-}
-
-export const makeCartStore = (initialQuantities: TQuantities) => createStore<ICartStore>()(set => ({
-    quantities: initialQuantities,
-    addProduct: id => set(({ quantities }) => ({
-        quantities: { ...quantities, [id]: (quantities[id] ?? 0) + 1 },
-    })),
-}));
-```
-
-```tsx title="src/entities/cart/model/cart-store-provider.tsx"
-'use client';
-
-import { createContext, useContext, useState, type ReactNode } from 'react';
-import { useStore } from 'zustand';
-import { makeCartStore, type ICartStore, type TQuantities } from './make-cart-store';
-
-type TCartStoreApi = ReturnType<typeof makeCartStore>;
-type TCartSelector<TResult> = (state: ICartStore) => TResult;
-
-interface ICartStoreProviderProps {
-    initialQuantities: TQuantities;
-    children: ReactNode;
-}
-
-const CartStoreContext = createContext<TCartStoreApi | null>(null);
-
-export const CartStoreProvider = ({ initialQuantities, children }: ICartStoreProviderProps) => {
-    const [store] = useState(() => makeCartStore(initialQuantities));
-
-    return (
-        <CartStoreContext value={ store }>
-            { children }
-        </CartStoreContext>
-    );
-};
-
-const useCartStore = <TResult,>(selector: TCartSelector<TResult>) => {
-    const store = useContext(CartStoreContext);
-
-    if (!store) {
-        throw new Error('CartStoreProvider не найден');
-    }
-
-    return useStore(store, selector);
-};
-
-export const useQuantities = () => useCartStore(({ quantities }) => quantities);
-
-export const useAddProduct = () => useCartStore(({ addProduct }) => addProduct);
-```
-
-Провайдер лежит в слайсе рядом с хранилищем, а подключается там, где начинается область его действия: в `app`, если состояние нужно всему приложению, или на странице, если только ей. Во втором случае состояние сбросится при уходе со страницы.
-
-На такие хранилища не действует `resetAppStores`. Чтобы сбросить их при выходе, достаточно поменять у провайдера `key`, например на идентификатор пользователя.
-
-Хранилища, которые меняются только в браузере, можно оставить на уровне модуля.
+Хранилища из провайдеров `resetAppStores` не затрагивает. Чтобы сбросить и их, можно задать провайдеру `key`, например ID пользователя: когда он сменится, хранилище создастся заново.
 
 ## См. также \{#see-also\}
 

@@ -4,7 +4,7 @@ sidebar:
   order: 4
 ---
 
-import { FileTree } from '@astrojs/starlight/components';
+import { Aside, FileTree } from '@astrojs/starlight/components';
 
 When you bring Zustand into an FSD project, the simplest approach is to give each slice that needs one its own store.
 
@@ -12,14 +12,28 @@ The Zustand docs recommend something different: a single app-wide store assemble
 
 The examples use Zustand 5.
 
-## Project structure \{#project-structure\}
+## Creating stores \{#creating-stores\}
 
-All the examples come from a small online shop where several pages need the cart.
+Where a piece of state goes depends on who uses it:
+
+| State | Where it goes |
+| --- | --- |
+| Used by a single component, like an open menu or the text in a field | `useState` - no Zustand needed |
+| Belongs to a page or a feature | the `model` segment of that slice |
+| Server data | the cache of TanStack Query or another data-fetching library |
+| Session and token | `shared/auth` |
+| UI preferences, such as the theme | `shared/store` |
+
+The catalog and the cart page both use the cart, so its store lives in `features`:
 
 <FileTree>
 - src
-  - app/
   - pages
+    - catalog
+      - ui
+        - cart-counter.tsx
+        - catalog.tsx
+      - index.ts
     - cart
       - model
         - checkout.ts
@@ -27,39 +41,14 @@ All the examples come from a small online shop where several pages need the cart
       - ui
         - cart.tsx
       - index.ts
-  - entities
+  - features
     - cart
       - model
         - cart-store.ts the cart store
       - index.ts
-  - shared
-    - api
-      - create-order.ts
-      - end-session.ts resets everything on logout
-      - products.ts the products query
-      - query-client.ts
-      - index.ts
-    - auth
-      - session-store.ts
-      - index.ts
-    - store
-      - create-app-store.ts stores that can be reset
-      - index.ts
 </FileTree>
 
-## Where to keep state \{#where-to-store-state\}
-
-| State | Where it goes |
-| --- | --- |
-| Used by a single component, like an open menu or the text in a field | `useState` - no Zustand needed |
-| Belongs to a page, a feature, or a business entity | the `model` segment of that slice |
-| Server data | the cache of TanStack Query or another data-fetching library |
-| Session and token | `shared/auth` |
-| UI preferences, such as the theme | `shared/store` |
-
-## Creating stores \{#creating-stores\}
-
-```typescript title="src/entities/cart/model/cart-store.ts"
+```typescript title="src/features/cart/model/cart-store.ts"
 import { create } from 'zustand';
 
 interface ICartState {
@@ -87,18 +76,67 @@ export const useCartCount = () => useCartStore(
 );
 ```
 
-It's best to export ready-made hooks and functions from the slice rather than `useCartStore` itself. That way, nothing can change the cart behind the back of `addProduct` and `clearCart`, and you're free to reshape the state without touching any pages.
+Keep `useCartStore` itself private to the slice and export ready-made hooks and functions instead. That way, the cart can only change through `addProduct` and `clearCart`, and you can reshape the state without touching any pages.
 
-## Connecting slices \{#cross-slice-communication\}
+<Aside title="Server-side rendering">
+
+If you populate a store during server rendering, don't keep it at the module level, or all your users will end up sharing it. Instead, have the slice export a provider that creates the store. The provider can live in `model` too, and you can mount it in `app` or on a single page, depending on where the state is needed.
+
+</Aside>
+
+## Usage in components \{#usage-in-components\}
+
+Pages import the hooks and functions they need straight from the slice:
+
+```tsx title="src/pages/catalog/ui/cart-counter.tsx"
+import { useCartCount } from 'features/cart';
+
+export const CartCounter = () => {
+    const count = useCartCount();
+
+    return (
+        <p>Items in cart: { count }</p>
+    );
+};
+```
+
+```tsx title="src/pages/catalog/ui/catalog.tsx"
+import { useQuery } from '@tanstack/react-query';
+import { addProduct } from 'features/cart';
+import { productsQuery } from 'shared/api';
+import { CartCounter } from './cart-counter';
+
+export const Catalog = () => {
+    const { data: products } = useQuery(productsQuery);
+
+    return (
+        <>
+            <CartCounter />
+            <ul>
+                { products?.map(({ id, title }) => (
+                    <li key={ id }>
+                        { title }
+                        <button onClick={ () => addProduct(id) }>Add to cart</button>
+                    </li>
+                )) }
+            </ul>
+        </>
+    );
+};
+```
+
+## Communication between slices \{#communication-between-slices\}
+
+If two slices on the same layer always change together, consider merging them. Otherwise, connect them one layer up, for example on a page that uses both.
 
 ### Combining data from several sources \{#combining-data\}
 
-The cart knows the quantities, while titles and prices come from the server. The page brings them together in a hook of its own:
+The cart only stores quantities, while titles and prices come from the server. The page combines them in its own hook:
 
 ```typescript title="src/pages/cart/model/use-cart-lines.ts"
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useQuantities } from 'entities/cart';
+import { useQuantities } from 'features/cart';
 import { productsQuery } from 'shared/api';
 
 interface ICartLine {
@@ -121,14 +159,14 @@ export const useCartLines = () => {
 };
 ```
 
-The same goes for combining two stores: call the hooks from both slices in a hook one layer up.
+You can combine two stores the same way.
 
 ### Multi-step flows \{#multi-step-scenario\}
 
-A plain function on the page is all you need:
+Checkout sends the order, then clears the cart. A plain function on the page is all it takes:
 
 ```typescript title="src/pages/cart/model/checkout.ts"
-import { clearCart, getQuantities } from 'entities/cart';
+import { clearCart, getQuantities } from 'features/cart';
 import { createOrder } from 'shared/api';
 
 export const checkout = async () => {
@@ -159,9 +197,28 @@ export const createAppStore = <TState>(initializer: StateCreator<TState>) => {
 export const resetAppStores = () => resets.forEach(reset => reset());
 ```
 
+`createAppStore` lives in `shared`, so any slice can use it:
+
+<FileTree>
+- src
+  - shared
+    - api
+      - create-order.ts
+      - end-session.ts resets everything on logout
+      - products.ts the products query
+      - query-client.ts
+      - index.ts
+    - auth
+      - session-store.ts
+      - index.ts
+    - store
+      - create-app-store.ts stores that can be reset
+      - index.ts
+</FileTree>
+
 Slices now use `createAppStore` instead of `create`:
 
-```typescript title="src/entities/cart/model/cart-store.ts"
+```typescript title="src/features/cart/model/cart-store.ts"
 import { createAppStore } from 'shared/store';
 
 // ...
@@ -187,75 +244,7 @@ export const endSession = () => {
 
 Anything that should survive a logout, like the theme, can stick with the regular `create`.
 
-## Server-side rendering \{#ssr\}
-
-A store that gets filled during server rendering needs a separate instance for each request, and that means a provider:
-
-```typescript title="src/entities/cart/model/make-cart-store.ts"
-import { createStore } from 'zustand';
-
-export type TQuantities = Record<string, number>;
-
-export interface ICartStore {
-    quantities: TQuantities;
-    addProduct: (id: string) => void;
-}
-
-export const makeCartStore = (initialQuantities: TQuantities) => createStore<ICartStore>()(set => ({
-    quantities: initialQuantities,
-    addProduct: id => set(({ quantities }) => ({
-        quantities: { ...quantities, [id]: (quantities[id] ?? 0) + 1 },
-    })),
-}));
-```
-
-```tsx title="src/entities/cart/model/cart-store-provider.tsx"
-'use client';
-
-import { createContext, useContext, useState, type ReactNode } from 'react';
-import { useStore } from 'zustand';
-import { makeCartStore, type ICartStore, type TQuantities } from './make-cart-store';
-
-type TCartStoreApi = ReturnType<typeof makeCartStore>;
-type TCartSelector<TResult> = (state: ICartStore) => TResult;
-
-interface ICartStoreProviderProps {
-    initialQuantities: TQuantities;
-    children: ReactNode;
-}
-
-const CartStoreContext = createContext<TCartStoreApi | null>(null);
-
-export const CartStoreProvider = ({ initialQuantities, children }: ICartStoreProviderProps) => {
-    const [store] = useState(() => makeCartStore(initialQuantities));
-
-    return (
-        <CartStoreContext value={ store }>
-            { children }
-        </CartStoreContext>
-    );
-};
-
-const useCartStore = <TResult,>(selector: TCartSelector<TResult>) => {
-    const store = useContext(CartStoreContext);
-
-    if (!store) {
-        throw new Error('CartStoreProvider is missing');
-    }
-
-    return useStore(store, selector);
-};
-
-export const useQuantities = () => useCartStore(({ quantities }) => quantities);
-
-export const useAddProduct = () => useCartStore(({ addProduct }) => addProduct);
-```
-
-The provider lives in the slice next to the store, but it's mounted wherever its scope begins: in `app` if the whole application needs the state, or on a page if only that page does. In the latter case, the state is reset when the user leaves the page.
-
-`resetAppStores` doesn't cover these stores. To reset them on logout, just change the provider's `key`, for example to the user's ID.
-
-Stores that only change in the browser can stay at the module level.
+Stores created in a provider aren't covered by `resetAppStores`. To reset them, change the provider's `key`, for example to the user's ID.
 
 ## See also \{#see-also\}
 
